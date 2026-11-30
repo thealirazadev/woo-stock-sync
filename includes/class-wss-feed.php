@@ -51,7 +51,7 @@ class WSS_Feed {
 			wss_log(
 				'Remote feed fetch failed.',
 				array(
-					'url'   => $url,
+					'url'   => wss_redact_url( $url ),
 					'error' => $response->get_error_message(),
 				)
 			);
@@ -64,7 +64,7 @@ class WSS_Feed {
 			wss_log(
 				'Remote feed returned a non-success status.',
 				array(
-					'url'    => $url,
+					'url'    => wss_redact_url( $url ),
 					'status' => $code,
 				)
 			);

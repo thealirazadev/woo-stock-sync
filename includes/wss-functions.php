@@ -150,6 +150,64 @@ function wss_same_feed_host( $url, $saved ) {
 }
 
 /**
+ * A feed URL with its embedded credentials masked, for logs and screens.
+ *
+ * Many suppliers authenticate the feed with a token in the query string (?key=..., ?token=...) or
+ * with user:password in the URL rather than with a header. The URL itself has to be kept intact to
+ * fetch the feed, but it must not be copied into the WooCommerce log, the run history, or CLI
+ * output, where anyone who can read those would get the supplier credential. Every query value, bare
+ * query entry, and any user info is replaced with "***"; parameter names are kept so the URL stays
+ * recognisable.
+ * The fragment is dropped. Secrets placed in the path itself cannot be told apart from ordinary
+ * path segments and are left as they are.
+ *
+ * @param string $url Feed URL.
+ * @return string Redacted URL, or an empty string when the value is not an absolute URL.
+ */
+function wss_redact_url( $url ) {
+	$url = trim( (string) $url );
+	if ( '' === $url ) {
+		return '';
+	}
+
+	$parts = wp_parse_url( $url );
+	if ( ! is_array( $parts ) || empty( $parts['scheme'] ) || empty( $parts['host'] ) ) {
+		return '';
+	}
+
+	$redacted = strtolower( $parts['scheme'] ) . '://';
+
+	if ( isset( $parts['user'] ) || isset( $parts['pass'] ) ) {
+		$redacted .= '***@';
+	}
+
+	$redacted .= $parts['host'];
+
+	if ( isset( $parts['port'] ) ) {
+		$redacted .= ':' . (int) $parts['port'];
+	}
+
+	$redacted .= isset( $parts['path'] ) ? $parts['path'] : '';
+
+	if ( isset( $parts['query'] ) && '' !== $parts['query'] ) {
+		$pairs = array();
+		foreach ( explode( '&', $parts['query'] ) as $pair ) {
+			if ( '' === $pair ) {
+				continue;
+			}
+			// A bare entry (?abc123) is as likely to be a token as a flag, so it is masked too.
+			$eq      = strpos( $pair, '=' );
+			$pairs[] = ( false === $eq ) ? '***' : substr( $pair, 0, $eq ) . '=***';
+		}
+		if ( ! empty( $pairs ) ) {
+			$redacted .= '?' . implode( '&', $pairs );
+		}
+	}
+
+	return $redacted;
+}
+
+/**
  * Absolute path to the protected uploads subdirectory for feed files.
  *
  * @return string
@@ -180,14 +238,14 @@ function wss_get_run( $run_id ) {
 }
 
 /**
- * Format a run's source for display without leaking server file paths.
+ * Format a run's source for display without leaking server file paths or feed credentials.
  *
  * @param object $run Run row.
  * @return string Human-safe source description.
  */
 function wss_format_source( $run ) {
 	if ( 'url' === $run->source_type ) {
-		return (string) $run->source_ref;
+		return wss_redact_url( $run->source_ref );
 	}
 
 	return '' !== $run->source_ref ? basename( $run->source_ref ) : '';
