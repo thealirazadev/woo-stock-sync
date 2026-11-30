@@ -611,15 +611,17 @@ class WSS_Runner {
 	 * @return array status, reason, message, current (field => current value).
 	 */
 	private function compute_field_diff( $product, array $new_values ) {
-		$current       = array();
-		$changed       = false;
-		$applicable    = 0;
-		$stock_skipped = false;
+		$current         = array();
+		$changed         = false;
+		$applicable      = 0;
+		$stock_skipped   = false;
+		$stock_by_parent = false;
 
 		foreach ( $new_values as $field => $new ) {
 			if ( 'stock' === $field ) {
-				if ( ! $product->managing_stock() ) {
-					$stock_skipped = true;
+				if ( ! $this->manages_own_stock( $product ) ) {
+					$stock_skipped   = true;
+					$stock_by_parent = (bool) $product->managing_stock();
 					continue;
 				}
 				$cur              = $product->get_stock_quantity();
@@ -650,6 +652,14 @@ class WSS_Runner {
 		}
 
 		if ( 0 === $applicable ) {
+			if ( $stock_by_parent ) {
+				return array(
+					'status'  => 'skipped',
+					'reason'  => 'stock_managed_by_parent',
+					'message' => __( "This variation's stock is managed by its parent product, so it is not changed here. Map the parent product's SKU to sync the shared stock.", 'woo-stock-sync' ),
+					'current' => $current,
+				);
+			}
 			if ( $stock_skipped ) {
 				return array(
 					'status'  => 'skipped',
@@ -667,10 +677,17 @@ class WSS_Runner {
 		}
 
 		if ( $changed ) {
+			$message = '';
+			if ( $stock_by_parent ) {
+				$message = __( 'Stock is managed by the parent product and will be left unchanged.', 'woo-stock-sync' );
+			} elseif ( $stock_skipped ) {
+				$message = __( 'Stock is not managed for this product and will be left unchanged.', 'woo-stock-sync' );
+			}
+
 			return array(
 				'status'  => 'planned',
 				'reason'  => '',
-				'message' => $stock_skipped ? __( 'Stock is not managed for this product and will be left unchanged.', 'woo-stock-sync' ) : '',
+				'message' => $message,
 				'current' => $current,
 			);
 		}
@@ -681,6 +698,22 @@ class WSS_Runner {
 			'message' => '',
 			'current' => $current,
 		);
+	}
+
+	/**
+	 * Whether a product manages its own stock quantity.
+	 *
+	 * A variation set to inherit stock from its parent still reports managing_stock() as truthy
+	 * ('parent') and reads the parent's quantity, but set_stock_quantity() on it only writes the
+	 * variation's own unused meta: the shared stock never changes and the row would be "applied"
+	 * on every run. Such variations are treated like products that do not manage stock.
+	 *
+	 * @param WC_Product $product Product.
+	 * @return bool
+	 */
+	private function manages_own_stock( $product ) {
+		return (bool) $product->managing_stock()
+			&& (int) $product->get_stock_managed_by_id() === (int) $product->get_id();
 	}
 
 	/**
@@ -882,20 +915,44 @@ class WSS_Runner {
 			return;
 		}
 
-		$this->snapshot_product( (int) $row->run_id, $product );
+		$prior = $this->snapshot_product( (int) $row->run_id, $product );
 
 		try {
-			$this->write_values( $product, $new_values );
+			$stock = null;
+			if ( array_key_exists( 'stock', $new_values ) ) {
+				$stock = WSS_Stock_Write::plan(
+					$new_values['stock'],
+					$this->previewed_stock( $row ),
+					isset( $prior['stock_quantity'] ) ? $prior['stock_quantity'] : null
+				);
+			}
+
+			$this->write_values( $product, $new_values, $stock );
 			$product->save();
 
-			$this->update_row(
-				$row->id,
-				array(
-					'status'  => 'applied',
-					'reason'  => '',
-					'message' => '',
-				)
+			$applied = array(
+				'status'  => 'applied',
+				'reason'  => '',
+				'message' => '',
 			);
+
+			// Stock moved between the preview and the apply and that movement was kept, so the
+			// quantity written differs from the feed's. Record what was really written (rollback
+			// works from it) and say why in the row message.
+			if ( $stock && $stock['write'] && 0 !== $stock['drift'] && $this->manages_own_stock( $product ) ) {
+				$feed_stock            = $new_values['stock'];
+				$new_values['stock']   = $stock['value'];
+				$applied['new_values'] = wp_json_encode( $new_values );
+				$applied['message']    = sprintf(
+					/* translators: 1: signed stock change since the preview, e.g. -3, 2: feed quantity, 3: quantity written. */
+					__( 'Stock changed by %1$s between the preview and the apply, and that change was kept: the feed value %2$s was applied as %3$s.', 'woo-stock-sync' ),
+					( $stock['drift'] > 0 ? '+' : '' ) . $stock['drift'],
+					$feed_stock,
+					$stock['value']
+				);
+			}
+
+			$this->update_row( $row->id, $applied );
 		} catch ( \Throwable $error ) {
 			wss_log(
 				'Apply failed for a row.',
@@ -921,14 +978,17 @@ class WSS_Runner {
 	 * Insert-once via the unique (run_id, product_id) key, so a resumed batch never overwrites the
 	 * true prior value that rollback depends on.
 	 *
+	 * The stored snapshot is read back and returned, so a resumed batch works from the values the
+	 * product held before the run first touched it, not from values the run already wrote.
+	 *
 	 * @param int        $run_id  Run ID.
 	 * @param WC_Product $product Product.
-	 * @return void
+	 * @return array Prior values (manages_stock, stock_quantity, regular_price, sale_price).
 	 */
 	private function snapshot_product( $run_id, $product ) {
 		global $wpdb;
 
-		$manages = $product->managing_stock();
+		$manages = $this->manages_own_stock( $product );
 		$prior   = array(
 			// Recorded so rollback can tell a managed-but-unset (null) quantity apart from a product
 			// that was not managing stock at all; both read back as null on their own.
@@ -956,21 +1016,53 @@ class WSS_Runner {
 					'db_error'   => $wpdb->last_error,
 				)
 			);
+			return $prior;
 		}
+
+		$stored = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT prior_values FROM {$wpdb->prefix}wss_snapshots WHERE run_id = %d AND product_id = %d",
+				(int) $run_id,
+				(int) $product->get_id()
+			)
+		);
+		$stored = is_string( $stored ) ? json_decode( $stored, true ) : null;
+
+		return is_array( $stored ) ? $stored : $prior;
+	}
+
+	/**
+	 * The stock quantity a row's product held when the run was previewed.
+	 *
+	 * @param object $row Row (current_values is the JSON the diff recorded).
+	 * @return int|float|null Quantity, or null when the diff recorded none.
+	 */
+	private function previewed_stock( $row ) {
+		$current = isset( $row->current_values ) ? json_decode( (string) $row->current_values, true ) : null;
+
+		if ( ! is_array( $current ) || ! array_key_exists( 'stock', $current ) ) {
+			return null;
+		}
+
+		return $current['stock'];
 	}
 
 	/**
 	 * Write mapped values onto a product via CRUD setters.
 	 *
+	 * Stock is written from its plan ({@see WSS_Stock_Write::plan()}) rather than the raw feed
+	 * value, and only on a product that manages its own stock.
+	 *
 	 * @param WC_Product $product    Product.
 	 * @param array      $new_values Field => value.
+	 * @param array|null $stock      Stock plan, or null when the row has no stock value.
 	 * @return void
 	 */
-	private function write_values( $product, array $new_values ) {
+	private function write_values( $product, array $new_values, $stock = null ) {
 		foreach ( $new_values as $field => $value ) {
 			if ( 'stock' === $field ) {
-				if ( $product->managing_stock() ) {
-					$product->set_stock_quantity( $value );
+				if ( $stock && $stock['write'] && $this->manages_own_stock( $product ) ) {
+					$product->set_stock_quantity( $stock['value'] );
 				}
 			} elseif ( 'regular_price' === $field ) {
 				$product->set_regular_price( $value );

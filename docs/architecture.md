@@ -39,15 +39,23 @@ any stage -> failed                            applied -> rolling_back -> rolled
    never abort the parse. Hard cap: 50,000 rows per run.
 2. Diff (`wss_diff_batch` recurring-until-done action): in batches, resolve SKU to product ID via
    `wc_get_product_id_by_sku`, load current values through WooCommerce CRUD, and set each row to
-   `planned` (with `current_values` filled), `no_change`, `locked`, `unknown_sku`, or
-   `stock_not_managed` (stock field only; price fields on the same row still apply). When no
-   staged rows remain the run becomes `previewed` and counts are totalled.
+   `planned` (with `current_values` filled), `no_change`, `locked`, `unknown_sku`,
+   `stock_not_managed`, or `stock_managed_by_parent` (both stock field only; price fields on the
+   same row still apply). A variation that inherits its stock from the parent product is never
+   given a stock value: the shared quantity belongs to the parent's SKU. When no staged rows
+   remain the run becomes `previewed` and counts are totalled.
 3. Apply (`wss_apply_batch` action, only from `previewed`): acquire the sync lock, then per batch
    select the next N rows `WHERE run_id = X AND status = 'planned' ORDER BY id LIMIT N`. Per row:
    re-check the lock flag, upsert the product's prior values into `wss_snapshots` (unique per
    run + product, never overwritten so retries keep the true prior value), write new values via
    WooCommerce CRUD (`set_stock_quantity`, `set_regular_price`, `set_sale_price`, `save()`), and
-   mark the row `applied` or `apply_failed` + reason (`wc_error`, `locked`). A thrown row error is
+   mark the row `applied` or `apply_failed` + reason (`wc_error`, `locked`). Stock is written as
+   the change the preview showed, on top of the snapshot's prior quantity
+   (`WSS_Stock_Write::plan()`): orders taken between the preview and the apply stay counted
+   (previewed 12, feed 10, 3 sold since: 7 is written, not 10), and a row whose stock matched at
+   preview leaves stock alone. Anchoring to the insert-once snapshot keeps a resumed batch from
+   applying the change twice. When the quantity written differs from the feed's, the row's
+   `new_values` records the written value and its message says why. A thrown row error is
    caught, recorded, and the batch continues. When no `planned` rows remain, finalize counts, set
    `applied`, release the lock, and schedule the next batch otherwise.
 4. Rollback (`wss_rollback_batch` action, latest applied run only): batches over `wss_snapshots`

@@ -24,8 +24,12 @@ Pure logic that must not regress:
 
 The pipeline against real products created in the test DB:
 
-- Diff: rows resolve to `planned`, `no_change`, `unknown_sku`, `locked`, `stock_not_managed`
-  correctly for simple products and variations; counts on the run match row statuses.
+- Diff: rows resolve to `planned`, `no_change`, `unknown_sku`, `locked`, `stock_not_managed`,
+  `stock_managed_by_parent` correctly for simple products and variations; counts on the run match
+  row statuses.
+- Apply and live orders: stock sold between the preview and the apply stays sold, a price-only
+  change leaves stock alone, and a variation that uses its parent's stock is never written
+  (`WSS_Stock_Write` itself is unit tested without WordPress).
 - Apply isolation: a fixture feed with valid, unknown-SKU, invalid, and locked rows applies only
   the valid rows; each bad row carries the right reason; a product `save()` forced to throw (test
   hook) records `apply_failed`/`wc_error` and the batch continues.
