@@ -64,6 +64,9 @@ if ( $wss_has_wp_suite ) {
 	require dirname( __DIR__ ) . '/includes/class-wss-runner.php';
 }
 
+// Pure stock-write planning, needed by the stock-write unit tests with or without WordPress.
+require_once dirname( __DIR__ ) . '/includes/class-wss-stock-write.php';
+
 require __DIR__ . '/support/class-wss-integration-testcase.php';
 
 // CLI command tests: load WP_CLI stubs and the command class (the plugin only loads it under WP-CLI).
