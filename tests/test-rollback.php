@@ -151,6 +151,70 @@ class Test_Rollback extends WSS_Integration_TestCase {
 		$this->assertSame( 'rolled_back', $rows['R-NULL']->status );
 	}
 
+	public function test_rollback_keeps_stock_sold_after_the_apply() {
+		$id     = $this->make_product( 'R-SOLD', 5, '10.00' );
+		$run_id = $this->apply_feed( "sku,qty,price\nR-SOLD,50,15.00\n", $this->mapping() );
+
+		// Three units sell between the apply and the rollback.
+		$product = wc_get_product( $id );
+		$product->set_stock_quantity( 47 );
+		$product->save();
+
+		$this->roll_back( $run_id );
+
+		$restored = wc_get_product( $id );
+		$this->assertSame( 2.0, (float) $restored->get_stock_quantity(), 'the run\'s +45 is undone and the 3 sales are kept' );
+		$this->assertSame( '10.00', $restored->get_regular_price() );
+
+		$rows = $this->rows_by_sku( $run_id );
+		$this->assertSame( 'rolled_back', $rows['R-SOLD']->status );
+		$this->assertSame( 'changed_since_apply', $rows['R-SOLD']->reason );
+		$this->assertStringContainsString( '-3', $rows['R-SOLD']->message );
+	}
+
+	public function test_price_only_rollback_does_not_touch_stock() {
+		$id      = $this->make_product( 'R-PRICE', 5, '10.00' );
+		$mapping = array(
+			'sku'           => 'sku',
+			'stock'         => '',
+			'regular_price' => 'price',
+			'sale_price'    => '',
+		);
+		$run_id  = $this->apply_feed( "sku,price\nR-PRICE,15.00\n", $mapping );
+
+		$product = wc_get_product( $id );
+		$product->set_stock_quantity( 2 );
+		$product->save();
+
+		$this->roll_back( $run_id );
+
+		$restored = wc_get_product( $id );
+		$this->assertSame( 2.0, (float) $restored->get_stock_quantity(), 'stock the run never wrote is not put back' );
+		$this->assertSame( '10.00', $restored->get_regular_price() );
+
+		$rows = $this->rows_by_sku( $run_id );
+		$this->assertSame( 'rolled_back', $rows['R-PRICE']->status );
+		$this->assertSame( '', (string) $rows['R-PRICE']->reason );
+	}
+
+	public function test_price_edited_after_the_apply_is_kept() {
+		$id     = $this->make_product( 'R-EDIT', 5, '10.00' );
+		$run_id = $this->apply_feed( "sku,qty,price\nR-EDIT,20,15.00\n", $this->mapping() );
+
+		$product = wc_get_product( $id );
+		$product->set_regular_price( '18.00' );
+		$product->save();
+
+		$this->roll_back( $run_id );
+
+		$restored = wc_get_product( $id );
+		$this->assertSame( '18.00', $restored->get_regular_price(), 'the hand-edited price is kept' );
+		$this->assertSame( 5.0, (float) $restored->get_stock_quantity(), 'untouched stock is restored' );
+
+		$rows = $this->rows_by_sku( $run_id );
+		$this->assertSame( 'changed_since_apply', $rows['R-EDIT']->reason );
+	}
+
 	public function test_deleted_product_is_recorded_and_others_restore() {
 		$id_a   = $this->make_product( 'R-A', 5, '10.00' );
 		$id_b   = $this->make_product( 'R-B', 5, '10.00' );
