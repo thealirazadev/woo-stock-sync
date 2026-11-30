@@ -124,5 +124,6 @@ Errors: `nothing_to_rollback`, `not_latest_applied`, `lock_held`.
 
 Lists run history, newest first. Table columns: `id`, `date`, `trigger`, `source`, `status`,
 `planned`, `skipped`, `failed`, `applied`. Empty history prints an empty table, exit 0. A URL
-`source` has its query values and any user info masked as `***` (`https://feeds.example.com/
-export?key=***`), the same as the run screens and log entries; an upload shows only its file name.
+`source` has its query values and any user info masked as `***`, for example
+`https://feeds.example.com/export?key=***`, the same as the run screens and log entries; an upload
+shows only its file name.
