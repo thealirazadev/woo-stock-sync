@@ -781,3 +781,31 @@ msgstr ""
 #: woo-stock-sync.php:85
 msgid "Woo Stock Sync requires WooCommerce to be installed and active. The plugin is inactive until WooCommerce is enabled."
 msgstr ""
+
+#: includes/class-wss-runner.php:266
+msgid "This run is not stalled."
+msgstr ""
+
+#: includes/class-wss-runner.php:273
+msgid "The feed fetch stopped before it finished, so this run cannot continue. Start a new sync."
+msgstr ""
+
+#: includes/class-wss-admin.php:654
+msgid "The stalled run was resumed from where it stopped. Progress appears below."
+msgstr ""
+
+#: includes/class-wss-admin.php:655
+msgid "The feed fetch had stopped and cannot be resumed, so the run was marked failed. Start a new sync."
+msgstr ""
+
+#: templates/admin/run-detail.php:151
+msgid "The feed fetch for this run stopped before it finished and cannot be resumed. Mark the run failed to release it, then start a new sync."
+msgstr ""
+
+#: templates/admin/run-detail.php:154
+msgid "Mark this run as failed?"
+msgstr ""
+
+#: templates/admin/run-detail.php:158
+msgid "Mark as failed"
+msgstr ""

@@ -146,7 +146,19 @@ $wss_in_prog   = in_array( $run->status, array( 'pending', 'fetching', 'diffing'
 		</p>
 	<?php endif; ?>
 
-	<?php if ( ! empty( $is_stalled ) ) : ?>
+	<?php if ( ! empty( $is_stalled ) && in_array( $run->status, array( 'pending', 'fetching' ), true ) ) : ?>
+		<div class="notice notice-warning inline">
+			<p><?php esc_html_e( 'The feed fetch for this run stopped before it finished and cannot be resumed. Mark the run failed to release it, then start a new sync.', 'woo-stock-sync' ); ?></p>
+		</div>
+		<p class="wss-actions">
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="wss-inline-form" data-wss-confirm="<?php echo esc_attr__( 'Mark this run as failed?', 'woo-stock-sync' ); ?>">
+				<input type="hidden" name="action" value="wss_apply_run" />
+				<input type="hidden" name="run_id" value="<?php echo esc_attr( $run->id ); ?>" />
+				<?php wp_nonce_field( 'wss_apply_run', 'wss_apply_run_nonce' ); ?>
+				<button type="submit" class="button button-primary"><?php esc_html_e( 'Mark as failed', 'woo-stock-sync' ); ?></button>
+			</form>
+		</p>
+	<?php elseif ( ! empty( $is_stalled ) ) : ?>
 		<div class="notice notice-warning inline">
 			<p><?php esc_html_e( 'This run appears to have stalled. You can resume it from where it stopped.', 'woo-stock-sync' ); ?></p>
 		</div>

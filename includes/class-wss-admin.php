@@ -311,7 +311,10 @@ class WSS_Admin {
 	}
 
 	/**
-	 * Admin-post: apply (or resume) a run in the background.
+	 * Admin-post: apply a previewed run, or recover a stalled one, in the background.
+	 *
+	 * A stalled diff, apply, or rollback resumes from its database cursor; a stalled fetch cannot be
+	 * resumed and is marked failed so it stops blocking later syncs.
 	 *
 	 * @return void
 	 */
@@ -329,10 +332,19 @@ class WSS_Admin {
 			$this->redirect_notice( 'invalid_run', 'error' );
 		}
 
-		$resumable = ( 'previewed' === $run->status )
-			|| ( 'applying' === $run->status && $this->runner->is_stalled( $run ) );
-		if ( ! $resumable ) {
-			$this->redirect_notice( 'invalid_run_state', 'error', array( 'run' => $run_id ) );
+		if ( 'previewed' !== $run->status ) {
+			$result = $this->runner->recover_stalled_run( $run );
+
+			if ( is_wp_error( $result ) ) {
+				$key = ( 'lock_held' === $result->get_error_code() ) ? 'lock_held' : 'invalid_run_state';
+				$this->redirect_notice( $key, 'error', array( 'run' => $run_id ) );
+			}
+
+			if ( 'failed' === $result ) {
+				$this->redirect_notice( 'run_abandoned', 'warning', array( 'run' => $run_id ) );
+			}
+
+			$this->redirect_notice( 'run_resumed', 'success', array( 'run' => $run_id ) );
 		}
 
 		$holder = $this->runner->get_lock_holder();
@@ -639,6 +651,8 @@ class WSS_Admin {
 			'lock_released'       => __( 'The stale sync lock was released.', 'woo-stock-sync' ),
 			'no_lock'             => __( 'There is no stale lock to release.', 'woo-stock-sync' ),
 			'run_cancelled'       => __( 'The previewed run was cancelled.', 'woo-stock-sync' ),
+			'run_resumed'         => __( 'The stalled run was resumed from where it stopped. Progress appears below.', 'woo-stock-sync' ),
+			'run_abandoned'       => __( 'The feed fetch had stopped and cannot be resumed, so the run was marked failed. Start a new sync.', 'woo-stock-sync' ),
 		);
 	}
 }
