@@ -32,7 +32,12 @@ disclosure.
 ## Scope notes
 
 - The only secret the plugin stores is the optional feed auth header value (kept in the
-  `wss_settings` option, rendered masked, and excluded from logs, run records, and CLI output).
+  `wss_settings` option, rendered masked, excluded from logs, run records, and CLI output, and
+  only ever sent to the host it was saved for).
+- A feed URL can carry its own credential (a query token or user:password). The URL is stored as
+  configured so it can be fetched, but every log entry, run screen, and CLI listing shows it with
+  query values and user info masked as `***`. A secret placed in the URL path cannot be told apart
+  from an ordinary path segment and is not masked; prefer the auth header or a query parameter.
 - All plugin admin surfaces require the `manage_woocommerce` capability and a per-action nonce; there
   are no unauthenticated or shopper-facing endpoints.
 - Feed content is treated as untrusted input: values are validated server-side and escaped on output.
