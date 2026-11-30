@@ -53,6 +53,13 @@ any stage -> failed                            applied -> rolling_back -> rolled
 4. Rollback (`wss_rollback_batch` action, latest applied run only): batches over `wss_snapshots`
    for the run, restore prior values via WooCommerce CRUD, mark snapshots restored and rows
    `rolled_back` / `rollback_failed` (reason `product_missing`, `wc_error`). Uses the same lock.
+   Rollback undoes only what the run did, because it can run long after the apply:
+   `WSS_Rollback_Plan` compares the snapshot, the values in the run's `applied` rows, and the
+   product as it is now. Fields the run never wrote are not touched. Stock is moved back by the
+   run's own change, so orders placed since the apply stay counted (5 synced to 50, 3 sold, rolled
+   back to 2). A price is restored only while it still holds the value the run wrote; one edited
+   since is kept. Either case leaves the row `rolled_back` with reason `changed_since_apply` and a
+   message naming the field.
 
 ### Batching, resumability, overlap protection
 
@@ -101,6 +108,7 @@ woo-stock-sync/
     class-wss-rows-table.php        WP_List_Table for run detail rows (status filter, pagination)
     class-wss-feed.php              Source resolution, remote download, CSV streaming, JSON decode,
                                     header/column listing, row validation + mapping
+    class-wss-rollback-plan.php     Pure per-product rollback decision (what to restore, what to keep)
     class-wss-runner.php            Run lifecycle: create, stage, diff, apply, rollback, cancel,
                                     resume; Action Scheduler callbacks; lock acquire/release
     class-wss-cli.php               WP_CLI command class (wss fetch|dry-run|apply|rollback|runs)
@@ -123,7 +131,8 @@ woo-stock-sync/
     test-feed-parsing.php           Streaming parse, mapping, validation, caps
     test-diff.php                   Diff statuses incl. unknown_sku, no_change, locked
     test-apply.php                  Batch apply, isolation, snapshots, resume idempotency
-    test-rollback.php               Snapshot restore, product_missing handling
+    test-rollback.php               Snapshot restore, product_missing, changes kept after apply
+    test-rollback-plan.php          Rollback planning rules (no WordPress needed)
     test-lock.php                   Overlap protection and stale-lock release
     test-cli.php                    CLI command wiring and exit codes
 
@@ -189,7 +198,7 @@ Indexes: PK, KEY `status`, KEY `created_at`.
 | new_values | LONGTEXT | JSON, e.g. {"stock":"12","regular_price":"9.99","sale_price":""} |
 | current_values | LONGTEXT NULL | JSON, filled at diff time |
 | status | VARCHAR(20) | staged, planned, no_change, skipped, failed, applied, apply_failed, rolled_back, rollback_failed |
-| reason | VARCHAR(30) NULL | unknown_sku, invalid_number, invalid_sale_price, missing_sku, locked, stock_not_managed, wc_error, product_missing, duplicate_sku |
+| reason | VARCHAR(30) NULL | unknown_sku, invalid_number, invalid_sale_price, missing_sku, locked, stock_not_managed, wc_error, product_missing, duplicate_sku, changed_since_apply |
 | message | TEXT NULL | detail for logs/screen |
 | updated_at | DATETIME | last status change |
 
