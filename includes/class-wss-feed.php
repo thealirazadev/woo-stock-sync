@@ -501,7 +501,8 @@ class WSS_Feed {
 	 * }
 	 */
 	public function map_and_validate_row( $row_num, array $assoc, array $mapping, array $settings, array &$seen ) {
-		$sku = isset( $assoc[ $mapping['sku'] ] ) ? trim( (string) $assoc[ $mapping['sku'] ] ) : '';
+		$sku_raw = isset( $assoc[ $mapping['sku'] ] ) ? $assoc[ $mapping['sku'] ] : '';
+		$sku     = ( is_scalar( $sku_raw ) && ! is_bool( $sku_raw ) ) ? self::cell_text( $sku_raw ) : '';
 
 		$row = array(
 			'row_num'    => (int) $row_num,
@@ -532,7 +533,8 @@ class WSS_Feed {
 				continue;
 			}
 
-			$cell = isset( $assoc[ $column ] ) ? trim( (string) $assoc[ $column ] ) : '';
+			$raw  = isset( $assoc[ $column ] ) ? $assoc[ $column ] : '';
+			$cell = self::cell_text( $raw );
 
 			if ( 'sale_price' === $field && '' === $cell ) {
 				if ( ! empty( $settings['blank_clears_sale'] ) ) {
@@ -545,7 +547,10 @@ class WSS_Feed {
 				continue; // A blank cell means "no change" for this field.
 			}
 
-			if ( ! self::is_nonnegative_number( $cell ) ) {
+			// JSON scalars are normalized from their native type so a float keeps its exact digits;
+			// booleans, arrays, and objects are never numbers.
+			$number = wss_normalize_decimal( is_string( $raw ) ? $cell : $raw );
+			if ( null === $number ) {
 				return self::fail_row(
 					$row,
 					'invalid_number',
@@ -558,13 +563,25 @@ class WSS_Feed {
 				);
 			}
 
+			if ( 'stock' === $field && ! wss_is_exact_stock_amount( $number ) ) {
+				return self::fail_row(
+					$row,
+					'invalid_number',
+					sprintf(
+						/* translators: %s: offending stock value. */
+						__( 'The stock value "%s" is not a whole number, so the store would save a different quantity.', 'woo-stock-sync' ),
+						$cell
+					)
+				);
+			}
+
 			// Prices are marked up before staging so the diff and the apply write the same adjusted
 			// value; stock is a quantity and is never marked up. The sale-below-regular check below
 			// then runs on the adjusted values, keeping the invariant true for what will be written.
 			if ( 'regular_price' === $field || 'sale_price' === $field ) {
-				$new[ $field ] = wss_adjust_price( $cell, $markup_type, $markup_value, $decimals );
+				$new[ $field ] = wss_adjust_price( $number, $markup_type, $markup_value, $decimals );
 			} else {
-				$new[ $field ] = $cell;
+				$new[ $field ] = $number;
 			}
 		}
 
@@ -593,12 +610,28 @@ class WSS_Feed {
 	}
 
 	/**
-	 * Whether a value is a numeric, non-negative quantity.
+	 * A feed cell as trimmed text for messages and blank checks.
 	 *
-	 * @param string $value Raw cell value.
-	 * @return bool
+	 * CSV cells are always strings. JSON cells can be any type: null is blank, scalars are cast,
+	 * and booleans, arrays, and objects become a short type marker so they can never be read as a
+	 * SKU or a number ("Array" from a cast, or "1" from true, would otherwise slip through).
+	 *
+	 * @param mixed $value Raw cell.
+	 * @return string
 	 */
-	private static function is_nonnegative_number( $value ) {
-		return is_numeric( $value ) && (float) $value >= 0;
+	private static function cell_text( $value ) {
+		if ( null === $value ) {
+			return '';
+		}
+
+		if ( is_bool( $value ) ) {
+			return $value ? '(true)' : '(false)';
+		}
+
+		if ( ! is_scalar( $value ) ) {
+			return '(' . gettype( $value ) . ')';
+		}
+
+		return trim( (string) $value );
 	}
 }

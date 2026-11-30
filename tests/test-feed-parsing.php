@@ -295,6 +295,84 @@ class Test_Feed_Parsing extends \PHPUnit\Framework\TestCase {
 		$this->assertSame( 'invalid_number', $rows[3]['reason'], 'space-grouped quantity rejected' );
 	}
 
+	public function test_scientific_notation_is_staged_as_plain_digits() {
+		// Spreadsheet exports write 150 as 1.5E+2. Staged as-is, WooCommerce's wc_format_decimal()
+		// drops the "E" and saves the price as 1.52, so the value must be expanded before staging.
+		$path           = $this->write_tmp( "sku,qty,price,sale_price\nSCI,1E+3,1.5E+2,1.2E2\n" );
+		list( , $rows ) = $this->parse_file( $path );
+
+		$this->assertSame( 'staged', $rows[0]['status'] );
+		$this->assertSame(
+			array(
+				'stock'         => '1000',
+				'regular_price' => '150',
+				'sale_price'    => '120',
+			),
+			$rows[0]['new_values']
+		);
+	}
+
+	public function test_scientific_notation_is_marked_up_from_its_real_value() {
+		$settings                 = $this->settings;
+		$settings['markup_type']  = 'percentage';
+		$settings['markup_value'] = 10;
+
+		$path           = $this->write_tmp( "sku,qty,price,sale_price\nSCI,1,1.5E+2,\n" );
+		list( , $rows ) = $this->parse_file( $path, $settings );
+
+		$this->assertSame( '165.00', $rows[0]['new_values']['regular_price'] );
+	}
+
+	public function test_fractional_stock_is_rejected_instead_of_truncated() {
+		// The store keeps whole quantities, so 12.5 would be saved as 12 and then reappear as a
+		// planned change on every later run. Whole numbers written with a decimal point still pass.
+		$path           = $this->write_tmp( "sku,qty,price,sale_price\nA,12.5,9.99,\nB,12.0,9.99,\n" );
+		list( , $rows ) = $this->parse_file( $path );
+
+		$this->assertSame( 'failed', $rows[0]['status'] );
+		$this->assertSame( 'invalid_number', $rows[0]['reason'] );
+		$this->assertStringContainsString( 'whole number', $rows[0]['message'] );
+		$this->assertSame( 'staged', $rows[1]['status'] );
+		$this->assertSame( '12.0', $rows[1]['new_values']['stock'] );
+	}
+
+	public function test_json_non_scalar_cells_are_never_read_as_values() {
+		// A cast would read true as stock "1" and an array as the SKU "Array".
+		$json                  = wp_json_encode(
+			array(
+				array(
+					'sku'   => 'J-BOOL',
+					'qty'   => true,
+					'price' => '4.00',
+				),
+				array(
+					'sku'   => 'J-ARR',
+					'qty'   => 2,
+					'price' => array( 4 ),
+				),
+				array(
+					'sku'   => array( 'J-NESTED' ),
+					'qty'   => 2,
+					'price' => '4.00',
+				),
+				array(
+					'sku'   => 'J-FLOAT',
+					'qty'   => 3,
+					'price' => 0.00001,
+				),
+			)
+		);
+		$path                  = $this->write_tmp( $json, 'json' );
+		list( $result, $rows ) = $this->parse_file( $path );
+
+		$this->assertSame( 4, $result );
+		$this->assertSame( 'invalid_number', $rows[0]['reason'], 'boolean stock rejected' );
+		$this->assertSame( 'invalid_number', $rows[1]['reason'], 'array price rejected' );
+		$this->assertSame( 'missing_sku', $rows[2]['reason'], 'array SKU treated as missing' );
+		$this->assertSame( 'staged', $rows[3]['status'] );
+		$this->assertSame( '0.00001', $rows[3]['new_values']['regular_price'], 'a float that casts to 1.0E-5 keeps its value' );
+	}
+
 	public function test_duplicate_sku_keeps_the_first_row() {
 		// First occurrence wins: it stages with its own values; later duplicates fail.
 		$path           = $this->write_tmp( "sku,qty,price,sale_price\nDUP,10,19.99,\nDUP,99,29.99,\n" );
