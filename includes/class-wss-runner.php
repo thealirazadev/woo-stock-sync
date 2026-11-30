@@ -936,9 +936,15 @@ class WSS_Runner {
 				'message' => '',
 			);
 
+			// The row's new_values is what rollback undoes, so it must hold what was really
+			// written. Stock the preview did not change was left alone: drop it from the record.
+			if ( $stock && ! $stock['write'] ) {
+				unset( $new_values['stock'] );
+				$applied['new_values'] = wp_json_encode( $new_values );
+			}
+
 			// Stock moved between the preview and the apply and that movement was kept, so the
-			// quantity written differs from the feed's. Record what was really written (rollback
-			// works from it) and say why in the row message.
+			// quantity written differs from the feed's. Record the written value and say why.
 			if ( $stock && $stock['write'] && 0 !== $stock['drift'] && $this->manages_own_stock( $product ) ) {
 				$feed_stock            = $new_values['stock'];
 				$new_values['stock']   = $stock['value'];

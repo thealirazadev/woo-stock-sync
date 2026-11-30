@@ -313,7 +313,9 @@ class Test_Apply extends WSS_Integration_TestCase {
 		$this->apply_run( $run_id );
 
 		$product = wc_get_product( $id );
-		$this->assertSame( 'applied', $this->rows_by_sku( $run_id )['S-PRICE']->status );
+		$row     = $this->rows_by_sku( $run_id )['S-PRICE'];
+		$this->assertSame( 'applied', $row->status );
+		$this->assertArrayNotHasKey( 'stock', json_decode( $row->new_values, true ), 'stock was not written, so it is not recorded as written' );
 		$this->assertSame( '15.00', $product->get_regular_price() );
 		$this->assertSame( 6.0, (float) $product->get_stock_quantity(), 'writing the feed 10 back would undo four sales' );
 	}

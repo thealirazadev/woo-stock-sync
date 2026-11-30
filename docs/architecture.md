@@ -54,8 +54,9 @@ any stage -> failed                            applied -> rolling_back -> rolled
    (`WSS_Stock_Write::plan()`): orders taken between the preview and the apply stay counted
    (previewed 12, feed 10, 3 sold since: 7 is written, not 10), and a row whose stock matched at
    preview leaves stock alone. Anchoring to the insert-once snapshot keeps a resumed batch from
-   applying the change twice. When the quantity written differs from the feed's, the row's
-   `new_values` records the written value and its message says why. A thrown row error is
+   applying the change twice. An applied row's `new_values` holds what was really written: the
+   adjusted quantity (the row message says why it differs from the feed's), or no stock at all
+   when stock was left alone. A thrown row error is
    caught, recorded, and the batch continues. When no `planned` rows remain, finalize counts, set
    `applied`, release the lock, and schedule the next batch otherwise.
 4. Rollback (`wss_rollback_batch` action, latest applied run only): batches over `wss_snapshots`
