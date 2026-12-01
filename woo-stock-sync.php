@@ -42,6 +42,7 @@ require_once WSS_PATH . 'includes/class-wss-runner.php';
 require_once WSS_PATH . 'includes/class-wss-settings.php';
 require_once WSS_PATH . 'includes/class-wss-admin.php';
 require_once WSS_PATH . 'includes/class-wss-plugin.php';
+require_once WSS_PATH . 'includes/class-wss-stock-write.php';
 
 /**
  * Whether WooCommerce is active and loaded in the current request.

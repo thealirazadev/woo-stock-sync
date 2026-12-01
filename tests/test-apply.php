@@ -271,4 +271,96 @@ class Test_Apply extends WSS_Integration_TestCase {
 		$this->assertSame( 'rolled_back', wss_get_run( $run_id )->status );
 		$this->assertSame( '10.00', wc_get_product( wc_get_product_id_by_sku( 'M-APPLY' ) )->get_regular_price() );
 	}
+
+	public function test_sales_between_preview_and_apply_are_kept() {
+		$id = $this->make_product( 'S-SOLD', 12, '10.00' );
+
+		$mapping = array(
+			'sku'           => 'sku',
+			'stock'         => 'qty',
+			'regular_price' => '',
+			'sale_price'    => '',
+		);
+
+		$run_id = $this->stage_and_diff( "sku,qty\nS-SOLD,10\n", $mapping );
+
+		// Three units sell while the preview waits for review.
+		wc_update_product_stock( $id, 3, 'decrease' );
+
+		$this->apply_run( $run_id );
+
+		$row = $this->rows_by_sku( $run_id )['S-SOLD'];
+		$this->assertSame( 'applied', $row->status );
+		$this->assertSame( 7.0, (float) wc_get_product( $id )->get_stock_quantity(), 'the -2 change lands on top of the 3 sales' );
+		$this->assertSame( 7, json_decode( $row->new_values, true )['stock'], 'the row records the quantity written' );
+		$this->assertStringContainsString( '-3', $row->message );
+	}
+
+	public function test_a_price_only_change_leaves_stock_sold_since_the_preview_alone() {
+		$id = $this->make_product( 'S-PRICE', 10, '10.00' );
+
+		$mapping = array(
+			'sku'           => 'sku',
+			'stock'         => 'qty',
+			'regular_price' => 'price',
+			'sale_price'    => '',
+		);
+
+		$run_id = $this->stage_and_diff( "sku,qty,price\nS-PRICE,10,15.00\n", $mapping );
+
+		wc_update_product_stock( $id, 4, 'decrease' );
+
+		$this->apply_run( $run_id );
+
+		$product = wc_get_product( $id );
+		$row     = $this->rows_by_sku( $run_id )['S-PRICE'];
+		$this->assertSame( 'applied', $row->status );
+		$this->assertArrayNotHasKey( 'stock', json_decode( $row->new_values, true ), 'stock was not written, so it is not recorded as written' );
+		$this->assertSame( '15.00', $product->get_regular_price() );
+		$this->assertSame( 6.0, (float) $product->get_stock_quantity(), 'writing the feed 10 back would undo four sales' );
+	}
+
+	public function test_a_variation_using_parent_stock_is_not_written() {
+		$parent = new WC_Product_Variable();
+		$parent->set_sku( 'V-PARENT' );
+		$parent->set_manage_stock( true );
+		$parent->set_stock_quantity( 20 );
+		$parent_id = $parent->save();
+
+		$variation = new WC_Product_Variation();
+		$variation->set_parent_id( $parent_id );
+		$variation->set_sku( 'V-CHILD' );
+		$variation->set_manage_stock( false );
+		$variation->set_regular_price( '10.00' );
+		$variation_id = $variation->save();
+
+		$stock_only = array(
+			'sku'           => 'sku',
+			'stock'         => 'qty',
+			'regular_price' => '',
+			'sale_price'    => '',
+		);
+
+		$run_id = $this->stage_and_diff( "sku,qty\nV-CHILD,5\n", $stock_only );
+
+		$row = $this->rows_by_sku( $run_id )['V-CHILD'];
+		$this->assertSame( 'skipped', $row->status );
+		$this->assertSame( 'stock_managed_by_parent', $row->reason );
+
+		$mapping = array(
+			'sku'           => 'sku',
+			'stock'         => 'qty',
+			'regular_price' => 'price',
+			'sale_price'    => '',
+		);
+
+		$run_id = $this->stage_and_diff( "sku,qty,price\nV-CHILD,5,12.00\n", $mapping );
+		$this->assertSame( 'planned', $this->rows_by_sku( $run_id )['V-CHILD']->status, 'the price still syncs' );
+
+		$this->apply_run( $run_id );
+
+		$this->assertSame( '12.00', wc_get_product( $variation_id )->get_regular_price() );
+		$this->assertSame( 20.0, (float) wc_get_product( $parent_id )->get_stock_quantity(), 'the shared stock is untouched' );
+		$this->assertNotSame( '5', (string) get_post_meta( $variation_id, '_stock', true ), 'nothing written to the variation either' );
+	}
 }
