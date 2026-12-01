@@ -51,7 +51,7 @@ class WSS_Feed {
 			wss_log(
 				'Remote feed fetch failed.',
 				array(
-					'url'   => $url,
+					'url'   => wss_redact_url( $url ),
 					'error' => $response->get_error_message(),
 				)
 			);
@@ -64,7 +64,7 @@ class WSS_Feed {
 			wss_log(
 				'Remote feed returned a non-success status.',
 				array(
-					'url'    => $url,
+					'url'    => wss_redact_url( $url ),
 					'status' => $code,
 				)
 			);
@@ -118,7 +118,20 @@ class WSS_Feed {
 				return new WP_Error( 'invalid_settings', __( 'No feed URL is configured.', 'woo-stock-sync' ) );
 			}
 
-			$path = $this->download_remote( $source_ref, $settings['auth_header_name'], $settings['auth_header_value'] );
+			// The stored auth header value belongs to the host it was saved with. A run started for
+			// another host (a `wp wss fetch --source=` override) is fetched without it rather than
+			// handing the supplier credential to whoever answers that URL.
+			$header_value = $settings['auth_header_value'];
+			if ( '' !== $header_value && ! wss_same_feed_host( $source_ref, $settings['feed_url'] ) ) {
+				$header_value = '';
+				wss_log(
+					'Feed fetched without the auth header; the URL is not on the host the header was saved for.',
+					array( 'url' => wss_redact_url( $source_ref ) ),
+					'warning'
+				);
+			}
+
+			$path = $this->download_remote( $source_ref, $settings['auth_header_name'], $header_value );
 			if ( is_wp_error( $path ) ) {
 				return $path;
 			}

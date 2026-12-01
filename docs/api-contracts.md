@@ -91,7 +91,8 @@ row-level failures are reported in counts and do not affect the exit code. `--fo
 ### `wp wss fetch [--source=<url>]`
 
 Creates a run from saved settings (optional URL override), fetches, stages, and diffs
-synchronously. Output:
+synchronously. The saved auth header is sent only when the URL is on the same host as the saved
+feed URL; an override on another host is fetched without it and a warning is logged. Output:
 
 ```
 Run 42 previewed. Total: 10000, planned: 8300, no change: 1200, skipped: 200, failed: 300.
@@ -122,4 +123,7 @@ Errors: `nothing_to_rollback`, `not_latest_applied`, `lock_held`.
 ### `wp wss runs [--format=table|json]`
 
 Lists run history, newest first. Table columns: `id`, `date`, `trigger`, `source`, `status`,
-`planned`, `skipped`, `failed`, `applied`. Empty history prints an empty table, exit 0.
+`planned`, `skipped`, `failed`, `applied`. Empty history prints an empty table, exit 0. A URL
+`source` has its query values and any user info masked as `***`, for example
+`https://feeds.example.com/export?key=***`, the same as the run screens and log entries; an upload
+shows only its file name.
