@@ -235,6 +235,12 @@ msgstr ""
 msgid "The %1$s value \"%2$s\" is not a valid non-negative number."
 msgstr ""
 
+#. translators: %s: offending stock value.
+#: includes/class-wss-feed.php:572
+#, php-format
+msgid "The stock value \"%s\" is not a whole number, so the store would save a different quantity."
+msgstr ""
+
 #: includes/class-wss-feed.php:573
 msgid "The sale price must be lower than the regular price."
 msgstr ""

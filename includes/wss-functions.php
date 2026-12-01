@@ -127,6 +127,105 @@ function wss_adjust_price( $price, $type, $value, $decimals = 2 ) {
 }
 
 /**
+ * Normalize a feed cell into a plain, non-negative decimal string, or null when it is not one.
+ *
+ * WooCommerce stores prices through wc_format_decimal(), which strips every character that is not
+ * a digit, dot, or minus sign. A value in scientific notation therefore loses its exponent instead
+ * of being rejected: "1.5E+2" (150, the way spreadsheets export numbers) would be saved as the price
+ * 1.52. is_numeric() accepts that notation, so the feed validator turns it into plain digits itself,
+ * exactly and without a float round trip, before anything is staged.
+ *
+ * A value that is already plain ("19.99", "3.50", "0") is returned byte for byte, so existing feeds
+ * stage exactly as before. A leading "+" and a trailing "." are dropped. Minus signs, thousands
+ * separators, currency symbols, hex, INF/NAN, booleans, arrays, and exponents larger than 15 (no
+ * real quantity or price needs that much shift; it is a corrupt cell) all return null.
+ *
+ * @param mixed $value Raw cell value.
+ * @return string|null Plain decimal string, or null when the value is not a non-negative number.
+ */
+function wss_normalize_decimal( $value ) {
+	$max_exponent = 15;
+
+	if ( is_float( $value ) ) {
+		if ( ! is_finite( $value ) ) {
+			return null;
+		}
+		// JSON numbers arrive as floats; the shortest round-trip form may use an exponent (1.0E-5).
+		$value = (string) $value;
+	} elseif ( is_int( $value ) ) {
+		$value = (string) $value;
+	} elseif ( ! is_string( $value ) ) {
+		return null;
+	}
+
+	$value = trim( $value );
+
+	if ( 1 === preg_match( '/^\d+(?:\.\d+)?$/', $value ) ) {
+		return $value; // Already plain: keep the feed's exact formatting.
+	}
+
+	if ( 1 !== preg_match( '/^\+?(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/', $value, $parts ) ) {
+		return null;
+	}
+
+	$int  = $parts[1];
+	$frac = isset( $parts[2] ) ? $parts[2] : '';
+	$exp  = ( isset( $parts[3] ) && '' !== $parts[3] ) ? (int) $parts[3] : 0;
+
+	if ( '' === $int && '' === $frac ) {
+		return null; // "+", ".", "e5" and the like carry no digits.
+	}
+
+	if ( abs( $exp ) > $max_exponent ) {
+		return null;
+	}
+
+	// Move the decimal point by the exponent on the digit string itself, so nothing is rounded.
+	$digits = $int . $frac;
+	$point  = strlen( $int ) + $exp;
+
+	if ( $point <= 0 ) {
+		$whole    = '0';
+		$fraction = str_repeat( '0', -$point ) . $digits;
+	} elseif ( $point >= strlen( $digits ) ) {
+		$whole    = $digits . str_repeat( '0', $point - strlen( $digits ) );
+		$fraction = '';
+	} else {
+		$whole    = substr( $digits, 0, $point );
+		$fraction = substr( $digits, $point );
+	}
+
+	$whole = ltrim( $whole, '0' );
+	if ( '' === $whole ) {
+		$whole = '0';
+	}
+
+	// Zeros that only positioned the point ("1.50E+1" -> "15.0") carry no meaning once expanded.
+	if ( 0 !== $exp ) {
+		$fraction = rtrim( $fraction, '0' );
+	}
+
+	return ( '' === $fraction ) ? $whole : $whole . '.' . $fraction;
+}
+
+/**
+ * Whether a normalized stock value survives the store's stock-amount conversion unchanged.
+ *
+ * WooCommerce passes every quantity through wc_stock_amount(), which is intval() unless a store
+ * filters `woocommerce_stock_amount`. A feed quantity of "12.5" would be saved as 12 and then show
+ * up as a planned change again on every later run, so a quantity the store would truncate is
+ * rejected instead. Stores that allow fractional stock through that filter keep their fractions.
+ *
+ * @param string $value Plain decimal string from {@see wss_normalize_decimal()}.
+ * @return bool True when the store keeps the quantity exactly as given.
+ */
+function wss_is_exact_stock_amount( $value ) {
+	$amount = function_exists( 'wc_stock_amount' ) ? wc_stock_amount( $value ) : intval( $value );
+
+	return is_numeric( $amount ) && (float) $amount === (float) $value;
+}
+
+/**
  * Whether two feed URLs point at the same host, so a stored auth header may be sent to both.
  *
  * The auth header value is write-only in the admin: it is masked and never shown again. Sending
