@@ -18,6 +18,12 @@ class WSS_Runner {
 	const LOCK_OPTION = 'wss_active_run';
 
 	/**
+	 * Longest SKU that can be staged and matched, in characters: the width of wss_rows.sku and of
+	 * the sku column in WooCommerce's product lookup table.
+	 */
+	const SKU_MAX_LENGTH = 100;
+
+	/**
 	 * Rows inserted per staging query.
 	 */
 	const STAGE_CHUNK = 250;
@@ -523,18 +529,20 @@ class WSS_Runner {
 		}
 
 		$buffer = array();
-		$emit   = function ( $row ) use ( &$buffer, $run_id ) {
-			$buffer[] = $row;
+		$staged = true;
+		$emit   = function ( $row ) use ( &$buffer, &$staged, $run_id ) {
+			$buffer[] = self::prepare_staged_row( $row );
 			if ( count( $buffer ) >= self::STAGE_CHUNK ) {
-				$this->insert_rows( $run_id, $buffer );
+				// Once a chunk is lost the run is going to fail; stop writing more rows.
+				$staged = $staged && $this->insert_rows( $run_id, $buffer );
 				$buffer = array();
 			}
 		};
 
 		$result = $feed->parse( $source, $mapping, $settings, $emit );
 
-		if ( ! empty( $buffer ) ) {
-			$this->insert_rows( $run_id, $buffer );
+		if ( ! empty( $buffer ) && $staged ) {
+			$staged = $this->insert_rows( $run_id, $buffer );
 		}
 
 		if ( $source['temp'] && file_exists( $source['path'] ) ) {
@@ -544,6 +552,14 @@ class WSS_Runner {
 		if ( is_wp_error( $result ) ) {
 			$this->delete_rows( $run_id );
 			$this->fail_run( $run_id, $result->get_error_message() );
+			return;
+		}
+
+		// A chunk that failed to insert would leave up to STAGE_CHUNK feed rows out of the preview
+		// with nothing on the run screen to say so; fail the run instead of previewing a partial feed.
+		if ( ! $staged ) {
+			$this->delete_rows( $run_id );
+			$this->fail_run( $run_id, __( 'Some feed rows could not be saved for the preview, so the run was stopped. Details are in WooCommerce > Status > Logs (source: woo-stock-sync).', 'woo-stock-sync' ) );
 			return;
 		}
 
@@ -1519,15 +1535,95 @@ class WSS_Runner {
 	}
 
 	/**
+	 * Make a parsed row safe to stage and to match.
+	 *
+	 * The rows are inserted 250 to a query, and wpdb refuses a whole query that holds bytes which
+	 * are not valid UTF-8, so one Windows-1252 cell (a "€" in a price, an accented SKU from an
+	 * Excel export) used to drop every row of its chunk from the preview. Every stored string is
+	 * therefore valid UTF-8, with invalid bytes replaced by U+FFFD. A SKU that was not valid UTF-8,
+	 * or is longer than the column and WooCommerce's lookup table can hold, cannot be matched
+	 * reliably (a cut-down SKU can resolve to a different product), so a row that would otherwise
+	 * be matched fails with reason invalid_sku instead.
+	 *
+	 * @param array $row Row result from {@see WSS_Feed::map_and_validate_row()}.
+	 * @return array The row, ready for {@see WSS_Runner::insert_rows()}.
+	 */
+	public static function prepare_staged_row( array $row ) {
+		$sku     = isset( $row['sku'] ) ? (string) $row['sku'] : '';
+		$valid   = self::is_utf8( $sku );
+		$cleaned = self::truncate_chars( self::to_utf8( $sku ), self::SKU_MAX_LENGTH );
+		$too_big = $valid && $cleaned !== $sku;
+
+		$row['sku']     = $cleaned;
+		$row['message'] = self::to_utf8( isset( $row['message'] ) ? (string) $row['message'] : '' );
+
+		if ( isset( $row['status'] ) && 'staged' === $row['status'] && ( ! $valid || $too_big ) ) {
+			$row['status']     = 'failed';
+			$row['reason']     = 'invalid_sku';
+			$row['new_values'] = array();
+			$row['message']    = $valid
+				? sprintf(
+					/* translators: %d: maximum SKU length in characters. */
+					__( 'The SKU is longer than %d characters, so it cannot be matched to a product reliably.', 'woo-stock-sync' ),
+					self::SKU_MAX_LENGTH
+				)
+				: __( 'The SKU contains characters that are not valid UTF-8. Save the feed as UTF-8 (in Excel: "CSV UTF-8") and fetch it again.', 'woo-stock-sync' );
+		}
+
+		return $row;
+	}
+
+	/**
+	 * Whether a string is valid UTF-8.
+	 *
+	 * @param string $value Value.
+	 * @return bool
+	 */
+	private static function is_utf8( $value ) {
+		return 1 === preg_match( '//u', $value );
+	}
+
+	/**
+	 * Return a string as valid UTF-8, replacing invalid byte sequences with U+FFFD.
+	 *
+	 * Uses htmlspecialchars()'s ENT_SUBSTITUTE round trip, which is core PHP (no mbstring/iconv).
+	 *
+	 * @param string $value Value.
+	 * @return string
+	 */
+	private static function to_utf8( $value ) {
+		if ( self::is_utf8( $value ) ) {
+			return $value;
+		}
+
+		return htmlspecialchars_decode( htmlspecialchars( $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8' ), ENT_QUOTES );
+	}
+
+	/**
+	 * Cut a valid UTF-8 string to at most $max characters, never inside a character.
+	 *
+	 * @param string $value Valid UTF-8 string.
+	 * @param int    $max   Maximum length in characters.
+	 * @return string
+	 */
+	private static function truncate_chars( $value, $max ) {
+		if ( strlen( $value ) <= $max ) {
+			return $value; // At most $max bytes is at most $max characters.
+		}
+
+		return preg_match( '/^.{0,' . (int) $max . '}/us', $value, $match ) ? $match[0] : '';
+	}
+
+	/**
 	 * Insert a chunk of staged rows in a single query.
 	 *
 	 * @param int   $run_id Run ID.
-	 * @param array $rows   Row results from the parser.
-	 * @return void
+	 * @param array $rows   Rows prepared by {@see WSS_Runner::prepare_staged_row()}.
+	 * @return bool Whether the chunk was stored.
 	 */
 	private function insert_rows( $run_id, array $rows ) {
 		if ( empty( $rows ) ) {
-			return;
+			return true;
 		}
 
 		global $wpdb;
@@ -1540,7 +1636,7 @@ class WSS_Runner {
 			$placeholders[] = '(%d, %d, %s, %s, %s, %s, %s, %s)';
 			$values[]       = (int) $run_id;
 			$values[]       = (int) $row['row_num'];
-			$values[]       = substr( (string) $row['sku'], 0, 100 );
+			$values[]       = (string) $row['sku'];
 			$values[]       = wp_json_encode( $row['new_values'] );
 			$values[]       = $row['status'];
 			$values[]       = $row['reason'];
@@ -1558,10 +1654,14 @@ class WSS_Runner {
 				'Failed to insert staged rows.',
 				array(
 					'run_id'   => (int) $run_id,
+					'rows'     => count( $rows ),
 					'db_error' => $wpdb->last_error,
 				)
 			);
+			return false;
 		}
+
+		return true;
 	}
 
 	/**

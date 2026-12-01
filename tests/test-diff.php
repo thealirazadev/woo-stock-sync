@@ -246,4 +246,65 @@ class Test_Diff extends WSS_Integration_TestCase {
 		// The store already matches the adjusted price, so there is nothing to change.
 		$this->assertSame( 'no_change', $rows['M-SAME']->status );
 	}
+
+	public function test_windows_1252_bytes_do_not_drop_a_chunk_of_rows() {
+		$this->make_product( 'W-OK', 5, '10.00' );
+
+		$mapping = array(
+			'sku'           => 'sku',
+			'stock'         => 'qty',
+			'regular_price' => 'price',
+			'sale_price'    => '',
+		);
+
+		// An Excel export saved as Windows-1252: a euro sign (0x80) in a price and an accented SKU
+		// (0xC9). Either byte used to make wpdb refuse the whole 250-row insert they were part of.
+		$csv = "sku,qty,price\nW-OK,20,15.00\nW-EURO,1,\x8012\nCAF\xC9-01,3,4.00\n";
+		for ( $i = 1; $i <= 300; $i++ ) {
+			$csv .= 'W-FILL-' . $i . ",1,1.00\n";
+		}
+
+		$run_id = $this->run_diff( $csv, $mapping );
+		$run    = wss_get_run( $run_id );
+
+		global $wpdb;
+		$stored = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}wss_rows WHERE run_id = %d", $run_id ) );
+
+		$this->assertSame( 'previewed', $run->status );
+		$this->assertSame( 303, (int) $run->rows_total );
+		$this->assertSame( 303, $stored, 'every feed row is in the preview' );
+
+		$rows = $this->rows_by_sku( $run_id );
+		$this->assertSame( 'planned', $rows['W-OK']->status );
+		$this->assertSame( 'invalid_number', $rows['W-EURO']->reason );
+		$this->assertSame( 'invalid_sku', $rows["CAF\u{FFFD}-01"]->reason );
+	}
+
+	public function test_a_lost_staging_chunk_fails_the_run() {
+		$mapping = array(
+			'sku'           => 'sku',
+			'stock'         => 'qty',
+			'regular_price' => '',
+			'sale_price'    => '',
+		);
+
+		// Make the staging insert fail the way a database error would.
+		$fail_insert = static function ( $query ) {
+			global $wpdb;
+			return 0 === strpos( $query, "INSERT INTO {$wpdb->prefix}wss_rows" ) ? 'SELECT broken FROM nowhere' : $query;
+		};
+		global $wpdb;
+		$suppress = $wpdb->suppress_errors( true );
+		add_filter( 'query', $fail_insert );
+
+		$run_id = $this->run_diff( "sku,qty\nL-1,1\nL-2,2\n", $mapping );
+
+		remove_filter( 'query', $fail_insert );
+		$wpdb->suppress_errors( $suppress );
+
+		$run = wss_get_run( $run_id );
+		$this->assertSame( 'failed', $run->status, 'a partial feed is never previewed' );
+		$this->assertNotEmpty( $run->error );
+		$this->assertSame( 0, $this->runner->get_lock_holder() );
+	}
 }
