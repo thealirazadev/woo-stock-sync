@@ -31,7 +31,9 @@ any stage -> failed                            applied -> rolling_back -> rolled
 
 1. Fetch and stage (`wss_fetch_run` async action): resolve the source (uploaded file path, or
    remote URL downloaded to a temp file via `wp_safe_remote_get` with `stream => true` and the
-   configured auth header). Stream-parse CSV with `fgetcsv` (JSON: decode whole file under a
+   configured auth header, capped at 50 MB by `WSS_Feed::REMOTE_MAX_BYTES`, filter
+   `wss_remote_feed_max_bytes`; a bigger body fails the fetch rather than being cut short, since a
+   cut CSV ends in a partial row that can still parse). Stream-parse CSV with `fgetcsv` (JSON: decode whole file under a
    documented 20 MB size cap), apply the mapping snapshot, validate each row's values
    (numeric, non-negative; sale < regular when both present), and insert one `wss_rows` row per
    feed row. Invalid rows are recorded with status `failed` + reason (`invalid_number`,

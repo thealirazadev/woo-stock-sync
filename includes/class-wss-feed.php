@@ -13,10 +13,21 @@ defined( 'ABSPATH' ) || exit;
 class WSS_Feed {
 
 	/**
+	 * Largest remote feed downloaded, in bytes (filterable via `wss_remote_feed_max_bytes`).
+	 *
+	 * Far above any feed that fits the row cap, while keeping a wrong or hostile URL from filling
+	 * the disk with a temp file for as long as the request timeout allows.
+	 */
+	const REMOTE_MAX_BYTES = 52428800;
+
+	/**
 	 * Download a remote feed to a temporary file, sending the optional auth header.
 	 *
-	 * The response body is streamed to disk so memory stays flat regardless of feed size. The auth
-	 * header value is used but never logged. The URL is operator-supplied, so the request goes
+	 * The response body is streamed to disk so memory stays flat regardless of feed size, and is
+	 * capped at {@see WSS_Feed::REMOTE_MAX_BYTES}. A body over the cap is refused rather than kept:
+	 * WordPress cuts a capped download off silently, and a cut CSV ends in a partial row whose last
+	 * number (a stock of 120 cut to 1) would still parse as valid. The auth header value is used but
+	 * never logged. The URL is operator-supplied, so the request goes
 	 * through wp_safe_remote_get(): loopback, private-network, and non-standard-port targets (and
 	 * redirects to them) are refused, which keeps the feed setting from being used to probe the
 	 * server's internal network. A site whose supplier feed really lives on a private host can allow
@@ -33,11 +44,16 @@ class WSS_Feed {
 			return new WP_Error( 'fetch_failed', __( 'A temporary file for the feed could not be created.', 'woo-stock-sync' ) );
 		}
 
+		$max = max( 1, (int) apply_filters( 'wss_remote_feed_max_bytes', self::REMOTE_MAX_BYTES ) );
+
+		// One byte over the cap is requested so a body of exactly the cap is told apart from a
+		// longer one that WordPress stopped writing at the limit.
 		$args = array(
-			'timeout'  => 30,
-			'stream'   => true,
-			'filename' => $tmp,
-			'headers'  => array(),
+			'timeout'             => 30,
+			'stream'              => true,
+			'filename'            => $tmp,
+			'limit_response_size' => $max + 1,
+			'headers'             => array(),
 		);
 
 		if ( '' !== $header_name && '' !== $header_value ) {
@@ -74,6 +90,26 @@ class WSS_Feed {
 					/* translators: %d: HTTP status code. */
 					__( 'The feed URL returned HTTP %d. Check the URL and the auth header in Settings.', 'woo-stock-sync' ),
 					$code
+				)
+			);
+		}
+
+		clearstatcache( true, $tmp );
+		$size = (int) filesize( $tmp );
+		if ( $size > $max ) {
+			wp_delete_file( $tmp );
+			wss_log(
+				'Remote feed exceeded the download size cap.',
+				array(
+					'max_bytes' => $max,
+				)
+			);
+			return new WP_Error(
+				'fetch_failed',
+				sprintf(
+					/* translators: %s: maximum download size, e.g. "50 MB". */
+					__( 'The feed is larger than %s, the most that is downloaded. Split it into smaller feeds.', 'woo-stock-sync' ),
+					size_format( $max )
 				)
 			);
 		}
