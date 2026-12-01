@@ -23,6 +23,18 @@ class WSS_Runner {
 	const STAGE_CHUNK = 250;
 
 	/**
+	 * The background action that drives each working status, used to tell a run that is waiting for
+	 * its next action from one whose action died.
+	 */
+	const STAGE_HOOKS = array(
+		'pending'      => 'wss_fetch_run',
+		'fetching'     => 'wss_fetch_run',
+		'diffing'      => 'wss_diff_batch',
+		'applying'     => 'wss_apply_batch',
+		'rolling_back' => 'wss_rollback_batch',
+	);
+
+	/**
 	 * Constructor: register the background action callbacks.
 	 */
 	public function __construct() {
@@ -176,17 +188,15 @@ class WSS_Runner {
 	}
 
 	/**
-	 * Whether a processing run has stalled: no row progress for 10+ minutes and no pending action.
+	 * Whether a working run has stalled: no row progress for 10+ minutes and no pending action.
+	 *
+	 * Covers every working status, including a fetch whose action died before or while staging.
 	 *
 	 * @param object $run Run row.
 	 * @return bool
 	 */
 	public function is_stalled( $run ) {
-		$hooks = array(
-			'applying'     => 'wss_apply_batch',
-			'rolling_back' => 'wss_rollback_batch',
-			'diffing'      => 'wss_diff_batch',
-		);
+		$hooks = self::STAGE_HOOKS;
 
 		if ( ! isset( $hooks[ $run->status ] ) ) {
 			return false;
@@ -237,6 +247,78 @@ class WSS_Runner {
 		$reference = $last ? $last : $run->created_at;
 
 		return ( time() - (int) strtotime( $reference . ' UTC' ) ) > 15 * MINUTE_IN_SECONDS;
+	}
+
+	/**
+	 * Recover a stalled run so it stops blocking later syncs.
+	 *
+	 * Diff, apply, and rollback batches keep their cursor in the database, so those stages are
+	 * resumed by queueing the next batch. A fetch cannot be resumed: its staged rows may be partial
+	 * and the remote file is gone, so a run that stalled while pending or fetching is marked failed
+	 * and its partial rows are removed. Either way the run no longer counts as unfinished, which
+	 * otherwise kept every later scheduled fetch skipping for good.
+	 *
+	 * @param object $run Run row.
+	 * @return string|WP_Error 'resumed' or 'failed', or WP_Error (not_stalled, lock_held).
+	 */
+	public function recover_stalled_run( $run ) {
+		if ( ! $this->is_stalled( $run ) ) {
+			return new WP_Error( 'not_stalled', __( 'This run is not stalled.', 'woo-stock-sync' ) );
+		}
+
+		$run_id = (int) $run->id;
+
+		if ( 'pending' === $run->status || 'fetching' === $run->status ) {
+			$this->delete_rows( $run_id );
+			$this->fail_run( $run_id, __( 'The feed fetch stopped before it finished, so this run cannot continue. Start a new sync.', 'woo-stock-sync' ) );
+			return 'failed';
+		}
+
+		$holder = $this->get_lock_holder();
+		if ( $holder && $holder !== $run_id ) {
+			return new WP_Error( 'lock_held', __( 'A sync is already running. Wait for it to finish before starting another.', 'woo-stock-sync' ) );
+		}
+
+		// Apply and rollback batches take the lock themselves; the diff batch relies on the lock
+		// taken at fetch time, which may have been released as stale since.
+		if ( 'diffing' === $run->status && ! $this->acquire_lock( $run_id ) ) {
+			return new WP_Error( 'lock_held', __( 'A sync is already running. Wait for it to finish before starting another.', 'woo-stock-sync' ) );
+		}
+
+		as_enqueue_async_action( self::STAGE_HOOKS[ $run->status ], array( $run_id ), 'woo-stock-sync' );
+
+		wss_log(
+			'Stalled run resumed.',
+			array(
+				'run_id' => $run_id,
+				'status' => $run->status,
+			),
+			'warning'
+		);
+
+		return 'resumed';
+	}
+
+	/**
+	 * Recover stalled runs that stopped before their preview (pending, fetching, diffing).
+	 *
+	 * Called before each scheduled fetch. Those stages never write to products, so recovering them
+	 * unattended is safe; a stalled apply or rollback is left for the owner to resume.
+	 *
+	 * @return void
+	 */
+	public function recover_stalled_previews() {
+		global $wpdb;
+
+		$runs = $wpdb->get_results(
+			"SELECT * FROM {$wpdb->prefix}wss_runs WHERE status IN ( 'pending', 'fetching', 'diffing' ) ORDER BY id ASC"
+		);
+
+		foreach ( (array) $runs as $run ) {
+			// Each outcome is logged by fail_run() or recover_stalled_run(); a run that is still
+			// making progress comes back as not_stalled and is left alone.
+			$this->recover_stalled_run( $run );
+		}
 	}
 
 	/**
@@ -342,6 +424,10 @@ class WSS_Runner {
 	 * @return void
 	 */
 	public function handle_scheduled_fetch() {
+		// A run whose background action died mid-fetch or mid-diff would otherwise hold the lock
+		// and count as unfinished forever, silently stopping every later scheduled sync.
+		$this->recover_stalled_previews();
+
 		if ( $this->get_lock_holder() ) {
 			wss_log(
 				'Scheduled fetch skipped; a sync is already running.',

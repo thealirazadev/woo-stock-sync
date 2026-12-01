@@ -28,6 +28,7 @@ class Test_Schedule extends WSS_Integration_TestCase {
 	public function tear_down() {
 		as_unschedule_all_actions( 'wss_scheduled_fetch', array(), 'woo-stock-sync' );
 		as_unschedule_all_actions( 'wss_fetch_run', array(), 'woo-stock-sync' );
+		as_unschedule_all_actions( 'wss_diff_batch', array(), 'woo-stock-sync' );
 		$this->runner->force_release_lock();
 		parent::tear_down();
 	}
@@ -104,6 +105,115 @@ class Test_Schedule extends WSS_Integration_TestCase {
 
 		$after = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}wss_runs WHERE trigger_type = 'schedule'" );
 		$this->assertSame( 2, $after, 'A new scheduled run starts once the prior one is finished.' );
+	}
+
+	/**
+	 * Save a valid URL feed configuration so begin_run() would create a run.
+	 *
+	 * @return void
+	 */
+	private function configure_url_feed() {
+		update_option(
+			'wss_settings',
+			array(
+				'source_type' => 'url',
+				'feed_url'    => 'https://example.com/feed.csv',
+				'mapping'     => array(
+					'sku'   => 'sku',
+					'stock' => 'qty',
+				),
+			)
+		);
+	}
+
+	/**
+	 * Create a scheduled run in a working status whose last activity was 20 minutes ago, with one
+	 * staged row, and no background action queued for it (the action died).
+	 *
+	 * @param string $status Working status.
+	 * @return int Run ID.
+	 */
+	private function abandoned_scheduled_run( $status ) {
+		global $wpdb;
+
+		$run_id = $this->runner->create_run(
+			array(
+				'trigger_type' => 'schedule',
+				'source_type'  => 'url',
+				'source_ref'   => 'https://example.com/feed.csv',
+				'mapping'      => array(
+					'sku'   => 'sku',
+					'stock' => 'qty',
+				),
+			)
+		);
+		$this->runner->set_status( $run_id, $status );
+
+		$long_ago = gmdate( 'Y-m-d H:i:s', time() - 20 * MINUTE_IN_SECONDS );
+		$wpdb->update( $wpdb->prefix . 'wss_runs', array( 'created_at' => $long_ago ), array( 'id' => $run_id ) );
+		$wpdb->insert(
+			$wpdb->prefix . 'wss_rows',
+			array(
+				'run_id'     => $run_id,
+				'row_num'    => 1,
+				'sku'        => 'S-1',
+				'new_values' => '{"stock":"1"}',
+				'status'     => 'staged',
+				'updated_at' => $long_ago,
+			)
+		);
+
+		return $run_id;
+	}
+
+	public function test_scheduled_fetch_fails_a_dead_fetch_and_starts_a_new_run() {
+		global $wpdb;
+
+		$this->configure_url_feed();
+		$prior = $this->abandoned_scheduled_run( 'fetching' );
+		$this->runner->acquire_lock( $prior );
+
+		$this->runner->handle_scheduled_fetch();
+
+		$this->assertSame( 'failed', wss_get_run( $prior )->status, 'the dead fetch is marked failed' );
+		$this->assertSame( 0, (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}wss_rows WHERE run_id = %d", $prior ) ), 'its partial rows are removed' );
+		$this->assertNotSame( $prior, $this->runner->get_lock_holder(), 'it no longer holds the lock' );
+
+		$count = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}wss_runs WHERE trigger_type = 'schedule'" );
+		$this->assertSame( 2, $count, 'the schedule starts a new run instead of skipping forever' );
+	}
+
+	public function test_scheduled_fetch_resumes_a_stalled_diff() {
+		global $wpdb;
+
+		$this->configure_url_feed();
+		$prior = $this->abandoned_scheduled_run( 'diffing' );
+
+		$this->runner->handle_scheduled_fetch();
+
+		$this->assertSame( 'diffing', wss_get_run( $prior )->status );
+		$this->assertTrue( as_has_scheduled_action( 'wss_diff_batch', array( $prior ), 'woo-stock-sync' ), 'the next diff batch is queued' );
+		$this->assertSame( $prior, $this->runner->get_lock_holder(), 'the resumed diff holds the lock again' );
+
+		$count = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}wss_runs WHERE trigger_type = 'schedule'" );
+		$this->assertSame( 1, $count, 'no new run starts while the resumed one finishes' );
+	}
+
+	public function test_an_active_fetch_is_not_recovered() {
+		$run_id = $this->runner->create_run(
+			array(
+				'trigger_type' => 'schedule',
+				'source_type'  => 'url',
+				'source_ref'   => 'https://example.com/feed.csv',
+			)
+		);
+		$this->runner->set_status( $run_id, 'fetching' );
+
+		$result = $this->runner->recover_stalled_run( wss_get_run( $run_id ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'not_stalled', $result->get_error_code() );
+		$this->assertSame( 'fetching', wss_get_run( $run_id )->status );
 	}
 
 	public function test_cancel_previewed_run() {

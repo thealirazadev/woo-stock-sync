@@ -36,7 +36,7 @@ Error codes (shared across ajax and CLI): `invalid_nonce`, `forbidden`, `invalid
 | --- | --- | --- |
 | `wss_save_settings` | `source_type` (upload/url), `feed_url`, `auth_header_name`, `auth_header_value` (blank keeps stored), `auth_header_clear` (0/1), `feed_file` (multipart, csv/json), `schedule` (manual/hourly/twicedaily/daily), `scheduled_mode` (preview_only/auto_apply), `map_sku`, `map_stock`, `map_regular_price`, `map_sale_price`, `blank_clears_sale` (0/1) | settings_saved; on validation failure re-renders with field errors |
 | `wss_start_fetch` | none (uses saved settings) | run_started (redirects to the new run detail) |
-| `wss_apply_run` | `run_id` (int, must be previewed or stalled) | apply_started |
+| `wss_apply_run` | `run_id` (int, must be previewed or stalled) | apply_started (previewed); run_resumed (stalled diff, apply, or rollback, resumed from its cursor); run_abandoned (stalled pending or fetching run, marked failed); lock_held |
 | `wss_cancel_run` | `run_id` (int, must be previewed) | run_cancelled |
 | `wss_rollback_run` | `run_id` (int, must be the latest applied run) | rollback_started |
 | `wss_release_lock` | none | lock_released (refused with error notice unless lock is stale) |

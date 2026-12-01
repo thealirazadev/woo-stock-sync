@@ -56,7 +56,8 @@ badges, the diff table, and the progress bar.
 ### Run detail
 - Summary header: status badge, trigger, source, mapping snapshot (collapsed `<details>`), counts
   by status, and the action buttons for the current state: Apply (previewed), Cancel (previewed),
-  Resume (stalled), Roll back (latest applied), Release lock (stale lock only).
+  Resume (stalled diff, apply, or rollback), Mark as failed (stalled fetch, which cannot be
+  resumed), Roll back (latest applied), Release lock (stale lock only).
 - Progress region (fetching/diffing/applying/rolling_back): progress bar + "1,250 of 10,000 rows"
   text, updated by polling.
 - Diff table (`WP_List_Table`): columns Product (linked to the product editor), SKU, Field,
