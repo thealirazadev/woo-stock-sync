@@ -37,6 +37,7 @@ define( 'WSS_DEFAULT_BATCH_SIZE', 25 );
 require_once WSS_PATH . 'includes/wss-functions.php';
 require_once WSS_PATH . 'includes/class-wss-install.php';
 require_once WSS_PATH . 'includes/class-wss-feed.php';
+require_once WSS_PATH . 'includes/class-wss-rollback-plan.php';
 require_once WSS_PATH . 'includes/class-wss-runner.php';
 require_once WSS_PATH . 'includes/class-wss-settings.php';
 require_once WSS_PATH . 'includes/class-wss-admin.php';

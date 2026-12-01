@@ -1092,7 +1092,11 @@ class WSS_Runner {
 	}
 
 	/**
-	 * Restore one snapshot's prior values. Marks the snapshot processed either way.
+	 * Undo one product's changes from its snapshot. Marks the snapshot processed either way.
+	 *
+	 * Only the fields the run wrote are touched, and changes made to the product after the apply
+	 * (orders reducing stock, hand-edited prices) are kept; {@see WSS_Rollback_Plan} decides the
+	 * values. What was kept or adjusted is recorded on the row with reason changed_since_apply.
 	 *
 	 * @param int    $run_id Run ID.
 	 * @param object $snap   Snapshot row.
@@ -1112,28 +1116,46 @@ class WSS_Runner {
 		}
 
 		try {
-			// Restore stock when it was under management at snapshot time, so a managed-but-unset
-			// (null) quantity is returned to null rather than left at the value the run applied.
-			// Snapshots written before manages_stock existed fall back to the prior non-null guard.
-			$stock_was_managed = array_key_exists( 'manages_stock', $prior )
-				? ! empty( $prior['manages_stock'] )
-				: ( array_key_exists( 'stock_quantity', $prior ) && null !== $prior['stock_quantity'] );
+			$plan = WSS_Rollback_Plan::plan(
+				$prior,
+				$this->applied_values( $run_id, $product_id ),
+				array(
+					'manages_stock'  => $product->managing_stock(),
+					'stock_quantity' => $product->get_stock_quantity(),
+					'regular_price'  => $product->get_regular_price( 'edit' ),
+					'sale_price'     => $product->get_sale_price( 'edit' ),
+				)
+			);
 
-			if ( $stock_was_managed && $product->managing_stock() ) {
-				// A null prior quantity means managed-but-unset; passing '' restores that, whereas
-				// set_stock_quantity( null ) would coerce to 0 through wc_stock_amount().
-				$product->set_stock_quantity( null === $prior['stock_quantity'] ? '' : $prior['stock_quantity'] );
+			if ( ! empty( $plan['set'] ) ) {
+				if ( array_key_exists( 'stock_quantity', $plan['set'] ) ) {
+					$product->set_stock_quantity( $plan['set']['stock_quantity'] );
+				}
+				if ( array_key_exists( 'regular_price', $plan['set'] ) ) {
+					$product->set_regular_price( $plan['set']['regular_price'] );
+				}
+				if ( array_key_exists( 'sale_price', $plan['set'] ) ) {
+					$product->set_sale_price( $plan['set']['sale_price'] );
+				}
+				$product->save();
 			}
-			if ( array_key_exists( 'regular_price', $prior ) ) {
-				$product->set_regular_price( (string) $prior['regular_price'] );
-			}
-			if ( array_key_exists( 'sale_price', $prior ) ) {
-				$sale = ( null === $prior['sale_price'] ) ? '' : (string) $prior['sale_price'];
-				$product->set_sale_price( $sale );
-			}
-			$product->save();
 
-			$this->set_rollback_row_status( $run_id, $product_id, 'rolled_back', '', '' );
+			if ( empty( $plan['changes'] ) ) {
+				$this->set_rollback_row_status( $run_id, $product_id, 'rolled_back', '', '' );
+				return;
+			}
+
+			$this->set_rollback_row_status( $run_id, $product_id, 'rolled_back', 'changed_since_apply', $this->describe_rollback_changes( $plan['changes'] ) );
+
+			wss_log(
+				'Rollback kept changes made after the apply.',
+				array(
+					'run_id'     => (int) $run_id,
+					'product_id' => $product_id,
+					'changes'    => $plan['changes'],
+				),
+				'info'
+			);
 		} catch ( \Throwable $error ) {
 			wss_log(
 				'Rollback failed for a product.',
@@ -1145,6 +1167,73 @@ class WSS_Runner {
 			);
 			$this->set_rollback_row_status( $run_id, $product_id, 'rollback_failed', 'wc_error', $error->getMessage() );
 		}
+	}
+
+	/**
+	 * The values a run wrote to a product, merged from its applied rows in apply order.
+	 *
+	 * More than one row can resolve to the same product (SKUs that differ only in case), and the
+	 * last row applied is what the product was left holding.
+	 *
+	 * @param int $run_id     Run ID.
+	 * @param int $product_id Product ID.
+	 * @return array Field => value written (stock, regular_price, sale_price); empty when none.
+	 */
+	private function applied_values( $run_id, $product_id ) {
+		global $wpdb;
+
+		$rows = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT new_values FROM {$wpdb->prefix}wss_rows WHERE run_id = %d AND product_id = %d AND status = 'applied' ORDER BY id ASC",
+				(int) $run_id,
+				(int) $product_id
+			)
+		);
+
+		$applied = array();
+		foreach ( (array) $rows as $json ) {
+			$values = json_decode( (string) $json, true );
+			if ( is_array( $values ) ) {
+				$applied = array_merge( $applied, array_intersect_key( $values, array_flip( array( 'stock', 'regular_price', 'sale_price' ) ) ) );
+			}
+		}
+
+		return $applied;
+	}
+
+	/**
+	 * A row message describing the fields a rollback kept or adjusted.
+	 *
+	 * @param array $changes Field => change, from {@see WSS_Rollback_Plan::plan()}.
+	 * @return string
+	 */
+	private function describe_rollback_changes( array $changes ) {
+		$labels = array(
+			'stock'         => __( 'Stock', 'woo-stock-sync' ),
+			'regular_price' => __( 'Regular price', 'woo-stock-sync' ),
+			'sale_price'    => __( 'Sale price', 'woo-stock-sync' ),
+		);
+
+		$parts = array();
+		foreach ( $changes as $field => $change ) {
+			$label = isset( $labels[ $field ] ) ? $labels[ $field ] : $field;
+			if ( isset( $change['delta'] ) ) {
+				$parts[] = sprintf(
+					/* translators: 1: field label, 2: signed change in quantity, e.g. -3. */
+					__( '%1$s changed by %2$s after the sync; that change was kept.', 'woo-stock-sync' ),
+					$label,
+					( $change['delta'] > 0 ? '+' : '' ) . $change['delta']
+				);
+			} else {
+				$parts[] = sprintf(
+					/* translators: %s: field label. */
+					__( '%s was changed after the sync and was left as is.', 'woo-stock-sync' ),
+					$label
+				);
+			}
+		}
+
+		return implode( ' ', $parts );
 	}
 
 	/**

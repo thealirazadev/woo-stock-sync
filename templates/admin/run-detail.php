@@ -137,7 +137,7 @@ $wss_in_prog   = in_array( $run->status, array( 'pending', 'fetching', 'diffing'
 
 	<?php if ( ! empty( $is_latest_applied ) ) : ?>
 		<p class="wss-actions">
-			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="wss-inline-form" data-wss-confirm="<?php echo esc_attr__( 'Roll back this sync? This restores the stock and prices captured before the sync and overwrites any manual edits made since.', 'woo-stock-sync' ); ?>">
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="wss-inline-form" data-wss-confirm="<?php echo esc_attr__( 'Roll back this sync? This undoes the stock and price changes it made. Sales and price edits made since the sync are kept.', 'woo-stock-sync' ); ?>">
 				<input type="hidden" name="action" value="wss_rollback_run" />
 				<input type="hidden" name="run_id" value="<?php echo esc_attr( $run->id ); ?>" />
 				<?php wp_nonce_field( 'wss_rollback_run', 'wss_rollback_run_nonce' ); ?>

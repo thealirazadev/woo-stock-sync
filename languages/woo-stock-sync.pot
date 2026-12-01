@@ -274,16 +274,19 @@ msgid "Message"
 msgstr ""
 
 #: includes/class-wss-rows-table.php:258
+#: includes/class-wss-runner.php:1212
 msgid "Stock"
 msgstr ""
 
 #: includes/class-wss-rows-table.php:259
 #: templates/admin/settings.php:178
+#: includes/class-wss-runner.php:1213
 msgid "Regular price"
 msgstr ""
 
 #: includes/class-wss-rows-table.php:260
 #: templates/admin/settings.php:182
+#: includes/class-wss-runner.php:1214
 msgid "Sale price"
 msgstr ""
 
@@ -371,6 +374,18 @@ msgstr ""
 
 #: includes/class-wss-runner.php:1110
 msgid "The product no longer exists."
+msgstr ""
+
+#. translators: 1: field label, 2: signed change in quantity, e.g. -3.
+#: includes/class-wss-runner.php:1223
+#, php-format
+msgid "%1$s changed by %2$s after the sync; that change was kept."
+msgstr ""
+
+#. translators: %s: field label.
+#: includes/class-wss-runner.php:1230
+#, php-format
+msgid "%s was changed after the sync and was left as is."
 msgstr ""
 
 #: includes/class-wss-runs-table.php:44
@@ -566,7 +581,7 @@ msgid "Cancel"
 msgstr ""
 
 #: templates/admin/run-detail.php:140
-msgid "Roll back this sync? This restores the stock and prices captured before the sync and overwrites any manual edits made since."
+msgid "Roll back this sync? This undoes the stock and price changes it made. Sales and price edits made since the sync are kept."
 msgstr ""
 
 #: templates/admin/run-detail.php:144
