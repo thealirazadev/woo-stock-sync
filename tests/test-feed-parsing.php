@@ -384,6 +384,19 @@ class Test_Feed_Parsing extends \PHPUnit\Framework\TestCase {
 		$this->assertSame( 'duplicate_sku', $rows[1]['reason'] );
 	}
 
+	public function test_skus_that_differ_only_in_case_are_duplicates() {
+		// WooCommerce resolves both spellings to the same product, so the second row would
+		// otherwise overwrite the first one's values when the run is applied.
+		$path           = $this->write_tmp( "sku,qty,price,sale_price\nAbc-1,10,19.99,\nABC-1,99,29.99,\nabc-2,5,9.99,\n" );
+		list( , $rows ) = $this->parse_file( $path );
+
+		$this->assertSame( 'staged', $rows[0]['status'] );
+		$this->assertSame( 'Abc-1', $rows[0]['sku'], 'the SKU is staged as written' );
+		$this->assertSame( 'failed', $rows[1]['status'] );
+		$this->assertSame( 'duplicate_sku', $rows[1]['reason'] );
+		$this->assertSame( 'staged', $rows[2]['status'] );
+	}
+
 	public function test_malformed_json_fails_the_run() {
 		$path           = $this->write_tmp( '{ "sku": "J-1", ', 'json' );
 		list( $result ) = $this->parse_file( $path );

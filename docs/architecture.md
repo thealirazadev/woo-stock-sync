@@ -229,8 +229,9 @@ Indexes: PK, UNIQUE KEY `run_product` (`run_id`, `product_id`).
 
 Relationships: one run has many rows and many snapshots; a row optionally references one product; a
 snapshot references exactly one product per run. Products are core WooCommerce entities and are
-never written outside the CRUD API. Duplicate SKUs within one feed: the first occurrence wins,
-later occurrences are recorded `failed` / `duplicate_sku`.
+never written outside the CRUD API. Duplicate SKUs within one feed (compared without regard to
+letter case, as WooCommerce matches them): the first occurrence wins, later occurrences are recorded
+`failed` / `duplicate_sku`.
 
 Options and meta:
 

@@ -1372,8 +1372,9 @@ class WSS_Runner {
 	/**
 	 * The values a run wrote to a product, merged from its applied rows in apply order.
 	 *
-	 * More than one row can resolve to the same product (SKUs that differ only in case), and the
-	 * last row applied is what the product was left holding.
+	 * More than one row can resolve to the same product (SKUs the database collation treats as
+	 * equal, such as ones that differ only in accents), and the last row applied is what the
+	 * product was left holding.
 	 *
 	 * @param int $run_id     Run ID.
 	 * @param int $product_id Product ID.

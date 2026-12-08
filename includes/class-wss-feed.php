@@ -530,6 +530,19 @@ class WSS_Feed {
 	}
 
 	/**
+	 * The key a SKU is compared by when looking for duplicates in one feed.
+	 *
+	 * WooCommerce looks SKUs up in a case-insensitive column, so SKUs that differ only in letter
+	 * case resolve to the same product and count as the same SKU here.
+	 *
+	 * @param string $sku SKU as read from the feed.
+	 * @return string
+	 */
+	private static function sku_key( $sku ) {
+		return function_exists( 'mb_strtolower' ) ? mb_strtolower( $sku, 'UTF-8' ) : strtolower( $sku );
+	}
+
+	/**
 	 * Map a raw feed row (cells keyed by column name) to product-field values, and validate it.
 	 *
 	 * Never throws or aborts: an invalid row is returned with a 'failed' status and a reason so the
@@ -566,10 +579,14 @@ class WSS_Feed {
 			return self::fail_row( $row, 'missing_sku', __( 'The SKU cell is empty.', 'woo-stock-sync' ) );
 		}
 
-		if ( isset( $seen[ $sku ] ) ) {
+		// WooCommerce matches SKUs without regard to case, so "ABC-1" and "abc-1" are the same
+		// product. Compare them the same way, or both rows would stage and the later one would
+		// silently overwrite the first instead of being reported as a duplicate.
+		$seen_key = self::sku_key( $sku );
+		if ( isset( $seen[ $seen_key ] ) ) {
 			return self::fail_row( $row, 'duplicate_sku', __( 'This SKU already appeared earlier in the feed; the first row wins.', 'woo-stock-sync' ) );
 		}
-		$seen[ $sku ] = true;
+		$seen[ $seen_key ] = true;
 
 		$markup_type  = isset( $settings['markup_type'] ) ? $settings['markup_type'] : 'none';
 		$markup_value = isset( $settings['markup_value'] ) ? $settings['markup_value'] : 0;

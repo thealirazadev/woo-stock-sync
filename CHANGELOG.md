@@ -19,6 +19,12 @@ history.
   another host requires entering the value again (or clearing it), and the column-listing request
   no longer attaches the stored value to an unsaved URL on a different host.
 
+### Fixed
+
+- SKUs that differ only in letter case (`ABC-1` and `abc-1`) are now reported as `duplicate_sku`
+  after the first row, the same as an exact repeat. WooCommerce matches both to the same product,
+  so before, both rows were staged and the later one silently overwrote the first when applied.
+
 ## [1.0.0] - 2026-07-23
 
 Initial release. Synchronizes WooCommerce stock quantities and prices from a supplier feed by SKU,
