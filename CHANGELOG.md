@@ -24,6 +24,8 @@ history.
 - SKUs that differ only in letter case (`ABC-1` and `abc-1`) are now reported as `duplicate_sku`
   after the first row, the same as an exact repeat. WooCommerce matches both to the same product,
   so before, both rows were staged and the later one silently overwrote the first when applied.
+- CSV rows whose cells are all empty (the `,,,` rows spreadsheet exports pad a sheet with) are
+  skipped like blank lines instead of being reported as failed `missing_sku` rows on every run.
 
 ## [1.0.0] - 2026-07-23
 

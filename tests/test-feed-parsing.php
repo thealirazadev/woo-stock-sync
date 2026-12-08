@@ -509,4 +509,25 @@ class Test_Feed_Parsing extends \PHPUnit\Framework\TestCase {
 		// A zero markup must leave the raw feed value exactly as v1 staged it.
 		$this->assertSame( '19.99', $rows[0]['new_values']['regular_price'] );
 	}
+
+	public function test_rows_with_only_empty_cells_are_skipped_like_blank_lines() {
+		// Spreadsheet exports often end with rows of bare delimiters; they are not feed rows.
+		$path                  = $this->write_tmp( "sku,qty,price,sale_price\nA,5,9.99,\n,,,\n  , ,,\n\nB,6,8.99,\n,,,\n" );
+		list( $result, $rows ) = $this->parse_file( $path );
+
+		$this->assertSame( 2, $result );
+		$this->assertCount( 2, $rows );
+		$this->assertSame( 'A', $rows[0]['sku'] );
+		$this->assertSame( 'B', $rows[1]['sku'] );
+		$this->assertSame( 2, $rows[1]['row_num'] );
+		$this->assertSame( 'staged', $rows[1]['status'] );
+	}
+
+	public function test_row_with_values_but_no_sku_is_still_failed() {
+		$path           = $this->write_tmp( "sku,qty,price,sale_price\n,,9.99,\n" );
+		list( , $rows ) = $this->parse_file( $path );
+
+		$this->assertCount( 1, $rows );
+		$this->assertSame( 'missing_sku', $rows[0]['reason'] );
+	}
 }

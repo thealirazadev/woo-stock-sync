@@ -438,8 +438,8 @@ class WSS_Feed {
 
 		// phpcs:ignore Generic.CodeAnalysis.AssignmentInCondition.FoundInWhileCondition -- streaming read.
 		while ( false !== ( $data = fgetcsv( $handle ) ) ) {
-			if ( null === $data || array( null ) === $data ) {
-				continue; // Skip blank lines.
+			if ( null === $data || array( null ) === $data || self::is_blank_csv_row( $data ) ) {
+				continue; // Skip blank lines, and the ",,," rows spreadsheet exports pad a sheet with.
 			}
 
 			++$row_num;
@@ -463,6 +463,25 @@ class WSS_Feed {
 		fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- streaming reader.
 
 		return $row_num;
+	}
+
+	/**
+	 * Whether every cell of a CSV row is empty or whitespace.
+	 *
+	 * Such a row carries no SKU and no value, so it is skipped like a blank line instead of being
+	 * reported as a failed "missing SKU" row on every run.
+	 *
+	 * @param array $cells Row cells from fgetcsv().
+	 * @return bool
+	 */
+	private static function is_blank_csv_row( array $cells ) {
+		foreach ( $cells as $cell ) {
+			if ( '' !== trim( (string) $cell ) ) {
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	/**
