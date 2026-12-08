@@ -530,4 +530,32 @@ class Test_Feed_Parsing extends \PHPUnit\Framework\TestCase {
 		$this->assertCount( 1, $rows );
 		$this->assertSame( 'missing_sku', $rows[0]['reason'] );
 	}
+
+	public function test_reading_a_csv_feed_raises_no_deprecation_notice() {
+		$path     = $this->write_tmp( "sku,qty,price,sale_price\nA,5,9.99,\n" );
+		$settings = array_merge( $this->settings, array( 'upload_path' => $path ) );
+
+		// PHP 8.4 deprecates calling fgetcsv() without its escape argument, once per row read.
+		$notices = array();
+		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler -- the assertion is that no deprecation is raised; restored in finally.
+		set_error_handler(
+			static function ( $errno, $errstr ) use ( &$notices ) {
+				unset( $errno );
+				$notices[] = $errstr;
+				return true;
+			},
+			E_DEPRECATED
+		);
+
+		try {
+			list( $result ) = $this->parse_file( $path );
+			$columns        = $this->feed->list_columns( $settings );
+		} finally {
+			restore_error_handler();
+		}
+
+		$this->assertSame( 1, $result );
+		$this->assertSame( array( 'sku', 'qty', 'price', 'sale_price' ), $columns );
+		$this->assertSame( array(), $notices );
+	}
 }

@@ -26,6 +26,8 @@ history.
   so before, both rows were staged and the later one silently overwrote the first when applied.
 - CSV rows whose cells are all empty (the `,,,` rows spreadsheet exports pad a sheet with) are
   skipped like blank lines instead of being reported as failed `missing_sku` rows on every run.
+- Reading a CSV feed no longer logs a PHP 8.4 deprecation notice for every row: `fgetcsv()` is
+  now given its escape character explicitly (the same backslash as before, so parsing is unchanged).
 
 ## [1.0.0] - 2026-07-23
 

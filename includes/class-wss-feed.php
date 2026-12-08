@@ -21,6 +21,15 @@ class WSS_Feed {
 	const REMOTE_MAX_BYTES = 52428800;
 
 	/**
+	 * Escape character passed to fgetcsv().
+	 *
+	 * Passed explicitly because PHP 8.4 deprecates relying on the default, logging a notice for
+	 * every row read. It is the same backslash PHP has always defaulted to, so feeds parse exactly
+	 * as before.
+	 */
+	const CSV_ESCAPE = '\\';
+
+	/**
 	 * Download a remote feed to a temporary file, sending the optional auth header.
 	 *
 	 * The response body is streamed to disk so memory stays flat regardless of feed size, and is
@@ -263,7 +272,7 @@ class WSS_Feed {
 			return new WP_Error( 'fetch_failed', __( 'The feed file could not be opened.', 'woo-stock-sync' ) );
 		}
 
-		$header = fgetcsv( $handle );
+		$header = fgetcsv( $handle, 0, ',', '"', self::CSV_ESCAPE );
 		fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- streaming reader.
 
 		if ( ! is_array( $header ) ) {
@@ -411,7 +420,7 @@ class WSS_Feed {
 			return new WP_Error( 'fetch_failed', __( 'The feed file could not be opened.', 'woo-stock-sync' ) );
 		}
 
-		$header = fgetcsv( $handle );
+		$header = fgetcsv( $handle, 0, ',', '"', self::CSV_ESCAPE );
 		if ( ! is_array( $header ) ) {
 			fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- streaming reader.
 			return new WP_Error( 'empty_feed', __( 'The feed file has no header row.', 'woo-stock-sync' ) );
@@ -437,7 +446,7 @@ class WSS_Feed {
 		$row_num = 0;
 
 		// phpcs:ignore Generic.CodeAnalysis.AssignmentInCondition.FoundInWhileCondition -- streaming read.
-		while ( false !== ( $data = fgetcsv( $handle ) ) ) {
+		while ( false !== ( $data = fgetcsv( $handle, 0, ',', '"', self::CSV_ESCAPE ) ) ) {
 			if ( null === $data || array( null ) === $data || self::is_blank_csv_row( $data ) ) {
 				continue; // Skip blank lines, and the ",,," rows spreadsheet exports pad a sheet with.
 			}
