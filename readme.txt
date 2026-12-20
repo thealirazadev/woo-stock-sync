@@ -52,6 +52,8 @@ No. Version 1 is update-only. Unknown SKUs are reported, never created.
 = Can it undo a sync? =
 
 Yes. The most recent applied sync can be rolled back from the prior values captured at apply time.
+Rollback undoes only what the sync wrote: stock sold since the apply stays sold, and a price edited
+by hand since the apply is kept and noted on the run.
 
 == Changelog ==
 

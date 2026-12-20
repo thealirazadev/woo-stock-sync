@@ -18,9 +18,27 @@ history.
 - The stored auth header value is only sent to the host it was saved for. Changing the feed URL to
   another host requires entering the value again (or clearing it), and the column-listing request
   no longer attaches the stored value to an unsaved URL on a different host.
+- A `wp wss fetch --source=` override on another host is fetched without the stored auth header,
+  and a feed host that redirects the download to another host no longer passes the header along.
+- Feed URLs are shown with query values and user info masked as `***` in log entries, run screens
+  and CLI output, so a token carried in the URL is not copied into them.
+- Remote feed downloads are capped at 50 MB (filter `wss_remote_feed_max_bytes`); a larger body
+  fails the fetch instead of filling the disk or being cut off mid-row.
 
 ### Fixed
 
+- Scientific notation from spreadsheet exports (`1.5E+2`) is expanded before staging instead of
+  being saved as a wrong price, and a fractional stock quantity the store cannot hold is rejected
+  rather than truncated.
+- Rollback undoes only what the sync wrote: stock moves back by the sync's own change, keeping
+  orders taken since, and a price edited after the apply is kept and reported.
+- Applying a run keeps stock sold between the preview and the apply, and a variation whose stock
+  is managed by its parent is skipped (`stock_managed_by_parent`) instead of being written.
+- A run whose fetch or diff action died is recovered (resumed, or marked failed when the fetch
+  cannot continue) instead of blocking every later scheduled sync.
+- Feed cells that are not valid UTF-8 no longer drop their whole staging chunk from the preview,
+  and a SKU that is not valid UTF-8 or is longer than 100 characters fails as `invalid_sku`
+  instead of being cut and matched to the wrong product.
 - SKUs that differ only in letter case (`ABC-1` and `abc-1`) are now reported as `duplicate_sku`
   after the first row, the same as an exact repeat. WooCommerce matches both to the same product,
   so before, both rows were staged and the later one silently overwrote the first when applied.
