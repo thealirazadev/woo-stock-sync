@@ -120,6 +120,44 @@ class Test_Feed_Download extends WSS_Integration_TestCase {
 		wp_delete_file( $source['path'] );
 	}
 
+	public function test_redirect_to_another_host_is_followed_without_the_auth_header() {
+		// Requests announces each redirect through this action, with the location and headers
+		// passed by reference, before it sends the next request. Replay that here.
+		$sent       = array();
+		$this->mock = function ( $pre, $args ) use ( &$sent ) {
+			$hops = array( 'https://feeds.example.com/v2/stock.csv', 'https://cdn.example.net/stock.csv' );
+			foreach ( $hops as $location ) {
+				$headers = $args['headers'];
+				$data    = array();
+				$options = array();
+				do_action_ref_array( 'requests-requests.before_redirect', array( &$location, &$headers, &$data, &$options, null ) ); // phpcs:ignore WordPress.NamingConventions.ValidHookName.UseUnderscores -- core's name for the Requests redirect hook.
+				$sent[ $location ] = $headers;
+			}
+
+			return array(
+				'headers'  => array(),
+				'body'     => '',
+				'response' => array(
+					'code'    => 200,
+					'message' => 'OK',
+				),
+				'cookies'  => array(),
+				'filename' => $args['filename'],
+			);
+		};
+		add_filter( 'pre_http_request', $this->mock, 10, 2 );
+
+		$hooked = has_action( 'requests-requests.before_redirect' );
+		$path   = ( new WSS_Feed() )->download_remote( 'https://feeds.example.com/stock.csv', 'X-Api-Key', 'secret-value' );
+
+		$this->assertIsString( $path );
+		$this->assertSame( 'secret-value', $sent['https://feeds.example.com/v2/stock.csv']['X-Api-Key'], 'A same-host redirect keeps the header.' );
+		$this->assertArrayNotHasKey( 'X-Api-Key', $sent['https://cdn.example.net/stock.csv'], 'A redirect to another host drops the header.' );
+		$this->assertSame( $hooked, has_action( 'requests-requests.before_redirect' ), 'The redirect guard is removed after the request.' );
+
+		wp_delete_file( $path );
+	}
+
 	public function test_loopback_feed_url_is_refused_without_a_request() {
 		$result = ( new WSS_Feed() )->download_remote( 'http://127.0.0.1/feed.csv' );
 
