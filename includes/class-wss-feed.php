@@ -65,11 +65,26 @@ class WSS_Feed {
 			'headers'             => array(),
 		);
 
+		$redirect_guard = null;
 		if ( '' !== $header_name && '' !== $header_value ) {
 			$args['headers'][ $header_name ] = $header_value;
+
+			// Requests follows redirects with the same headers, so a feed host that redirects to
+			// another host (a CDN, a signed storage URL) would hand that host the credential. Drop
+			// the header for any redirect that leaves the feed URL's host.
+			$redirect_guard = static function ( &$location, &$headers ) use ( $url, $header_name ) {
+				if ( is_array( $headers ) ) {
+					$headers = self::strip_header_off_host( (string) $location, $headers, $url, $header_name );
+				}
+			};
+			add_action( 'requests-requests.before_redirect', $redirect_guard, 10, 2 );
 		}
 
 		$response = wp_safe_remote_get( $url, $args );
+
+		if ( $redirect_guard ) {
+			remove_action( 'requests-requests.before_redirect', $redirect_guard, 10 );
+		}
 
 		if ( is_wp_error( $response ) ) {
 			wp_delete_file( $tmp );
@@ -124,6 +139,30 @@ class WSS_Feed {
 		}
 
 		return $tmp;
+	}
+
+	/**
+	 * The request headers to send on a redirect, without the auth header when the redirect leaves
+	 * the host the feed was requested from.
+	 *
+	 * @param string $location    Absolute URL the request is being redirected to.
+	 * @param array  $headers     Request headers about to be sent to it.
+	 * @param string $origin_url  Feed URL the request started from.
+	 * @param string $header_name Auth header name (matched without regard to case).
+	 * @return array Headers to send.
+	 */
+	public static function strip_header_off_host( $location, array $headers, $origin_url, $header_name ) {
+		if ( '' === (string) $header_name || wss_same_feed_host( $location, $origin_url ) ) {
+			return $headers;
+		}
+
+		foreach ( array_keys( $headers ) as $name ) {
+			if ( 0 === strcasecmp( (string) $name, (string) $header_name ) ) {
+				unset( $headers[ $name ] );
+			}
+		}
+
+		return $headers;
 	}
 
 	/**
