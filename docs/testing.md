@@ -173,13 +173,14 @@ Notes:
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on every push and pull request to `main` with two jobs, both on
-PHP 8.2:
+`.github/workflows/ci.yml` runs on every push and pull request to `main` with three jobs:
 
 - **Lint and test**: `composer install`, `composer run lint` (phpcs), `php -l` over every PHP file
   outside `vendor/`, and `composer run test` in stub mode (no WordPress, so integration tests
-  self-skip).
-- **Integration tests**: a `mariadb:11.4` service, then the same provisioning steps as above for
+  self-skip), on PHP 8.2.
+- **Unit tests (PHP 7.4)**: the oldest PHP the plugin supports; `composer install`, `php -l`, and
+  `composer run test` in stub mode.
+- **Integration tests** (PHP 8.2): a `mariadb:11.4` service, then the same provisioning steps as above for
   WordPress 6.8.2, its core test library, and WooCommerce 10.6.2, followed by `composer run test`
   in integration mode and `WP_MULTISITE=1 composer run test -- --group ms-required` for the
   network uninstall test.
