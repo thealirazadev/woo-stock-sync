@@ -231,17 +231,25 @@ function wss_is_exact_stock_amount( $value ) {
  * The auth header value is write-only in the admin: it is masked and never shown again. Sending
  * it to whatever URL is configured next would let anyone who can edit the settings read it back
  * by pointing the feed at a server they control. The stored value is therefore only reused for
- * the host it was saved with; a new host needs the value entered again.
+ * the host it was saved with; a new host needs the value entered again. A value saved for an
+ * https URL is not reused for plain http on the same host either, since that would send the
+ * credential unencrypted.
  *
  * @param string $url   Candidate feed URL.
  * @param string $saved URL the stored auth header value was saved with.
- * @return bool True when both URLs have the same non-empty host (case-insensitive).
+ * @return bool True when both URLs have the same non-empty host (case-insensitive) and the
+ *              candidate does not drop from https to http.
  */
 function wss_same_feed_host( $url, $saved ) {
 	$host       = wp_parse_url( (string) $url, PHP_URL_HOST );
 	$saved_host = wp_parse_url( (string) $saved, PHP_URL_HOST );
 
 	if ( ! is_string( $host ) || ! is_string( $saved_host ) || '' === $host ) {
+		return false;
+	}
+
+	if ( 'https' === strtolower( (string) wp_parse_url( (string) $saved, PHP_URL_SCHEME ) )
+		&& 'https' !== strtolower( (string) wp_parse_url( (string) $url, PHP_URL_SCHEME ) ) ) {
 		return false;
 	}
 

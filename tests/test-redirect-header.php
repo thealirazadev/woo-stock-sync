@@ -33,6 +33,15 @@ class Test_Redirect_Header extends \PHPUnit\Framework\TestCase {
 		);
 	}
 
+	public function test_redirect_from_https_to_http_on_the_same_host_drops_the_auth_header() {
+		$headers = array( 'X-Api-Key' => 'secret-value' );
+
+		$this->assertSame(
+			array(),
+			WSS_Feed::strip_header_off_host( 'http://feeds.example.com/stock.csv', $headers, 'https://feeds.example.com/stock.csv', 'X-Api-Key' )
+		);
+	}
+
 	public function test_header_name_is_matched_without_regard_to_case() {
 		$headers = array( 'authorization' => 'Bearer secret-value' );
 

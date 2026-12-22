@@ -20,6 +20,8 @@ history.
   no longer attaches the stored value to an unsaved URL on a different host.
 - A `wp wss fetch --source=` override on another host is fetched without the stored auth header,
   and a feed host that redirects the download to another host no longer passes the header along.
+- An auth header value saved for an https feed URL is no longer sent over plain http, whether the
+  URL is changed to http on the same host or the feed host redirects the download to http.
 - Feed URLs are shown with query values and user info masked as `***` in log entries, run screens
   and CLI output, so a token carried in the URL is not copied into them.
 - Remote feed downloads are capped at 50 MB (filter `wss_remote_feed_max_bytes`); a larger body
