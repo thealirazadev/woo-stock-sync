@@ -1668,6 +1668,14 @@ class WSS_Runner {
 	private function update_row( $row_id, array $data ) {
 		global $wpdb;
 
+		// The message is often an exception's text from WooCommerce or another plugin. $wpdb
+		// refuses the whole update when a value holds bytes that are not valid UTF-8, and a row
+		// whose update is refused keeps its status, so the batch loop picked it up again forever
+		// and the run never left diffing or applying. Keep only valid text, at a readable length.
+		if ( isset( $data['message'] ) && is_string( $data['message'] ) ) {
+			$data['message'] = self::truncate_chars( self::to_utf8( $data['message'] ), 1000 );
+		}
+
 		$data['updated_at'] = current_time( 'mysql', true );
 
 		$formats = array();
@@ -1675,7 +1683,17 @@ class WSS_Runner {
 			$formats[] = ( 'product_id' === $column ) ? '%d' : '%s';
 		}
 
-		$wpdb->update( $wpdb->prefix . 'wss_rows', $data, array( 'id' => (int) $row_id ), $formats, array( '%d' ) );
+		$updated = $wpdb->update( $wpdb->prefix . 'wss_rows', $data, array( 'id' => (int) $row_id ), $formats, array( '%d' ) );
+
+		if ( false === $updated ) {
+			wss_log(
+				'Failed to update a row.',
+				array(
+					'row_id'   => (int) $row_id,
+					'db_error' => $wpdb->last_error,
+				)
+			);
+		}
 	}
 
 	/**

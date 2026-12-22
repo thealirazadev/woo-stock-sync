@@ -29,6 +29,10 @@ history.
 
 ### Fixed
 
+- A row whose error text is not valid UTF-8 (an exception from WooCommerce or
+  another plugin) is now recorded as failed. The database used to refuse that
+  update, the row kept its status, and the diff or apply batch picked it up again
+  forever so the run never finished.
 - The run offered for rollback is the one whose apply finished last, not the one
   with the highest ID. Applying an older preview after a newer run used to leave
   the newer run as the rollback target, so rolling both back restored the newer

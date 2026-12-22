@@ -318,6 +318,42 @@ class Test_Diff extends WSS_Integration_TestCase {
 		$this->assertSame( 'wc_error', $rows['D-BOOM']->reason );
 	}
 
+	/**
+	 * An exception whose text is not valid UTF-8 is still recorded on the row, so the row leaves
+	 * staged and the preview completes instead of the batch picking it up forever.
+	 */
+	public function test_an_error_message_with_invalid_utf8_does_not_strand_the_run() {
+		$this->make_product( 'D-OK', 5, '20.00' );
+		$bad_id = $this->make_product( 'D-BYTES', 5, '20.00' );
+
+		add_filter(
+			'woocommerce_product_get_stock_quantity',
+			static function ( $qty, $product ) use ( $bad_id ) {
+				if ( (int) $product->get_id() === (int) $bad_id ) {
+					throw new RuntimeException( "Bad product name \xC3\x28 from a supplier" );
+				}
+				return $qty;
+			},
+			10,
+			2
+		);
+
+		$mapping = array(
+			'sku'           => 'sku',
+			'stock'         => 'qty',
+			'regular_price' => 'price',
+			'sale_price'    => '',
+		);
+
+		$run_id = $this->run_diff( "sku,qty,price\nD-OK,12,25.00\nD-BYTES,12,25.00\n", $mapping );
+		$rows   = $this->rows_by_sku( $run_id );
+
+		$this->assertSame( 'previewed', wss_get_run( $run_id )->status );
+		$this->assertSame( 'failed', $rows['D-BYTES']->status );
+		$this->assertSame( 'wc_error', $rows['D-BYTES']->reason );
+		$this->assertStringStartsWith( 'Bad product name ', $rows['D-BYTES']->message );
+	}
+
 	public function test_stock_not_managed_when_stock_only() {
 		$this->make_product( 'D-NOSTOCK', 0, '10.00', '', false );
 
