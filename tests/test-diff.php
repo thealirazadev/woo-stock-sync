@@ -159,6 +159,71 @@ class Test_Diff extends WSS_Integration_TestCase {
 		$this->assertSame( 1, (int) $run->rows_planned );
 	}
 
+	/**
+	 * A row that maps one price is checked against the price the product keeps, so the sync never
+	 * leaves a sale price at or above the regular price.
+	 */
+	public function test_a_single_mapped_price_cannot_break_sale_below_regular() {
+		$this->make_product( 'P-SALE-HIGH', 5, '20.00' );
+		$this->make_product( 'P-SALE-OK', 5, '20.00' );
+
+		$run_id = $this->run_diff(
+			"sku,sale\nP-SALE-HIGH,25.00\nP-SALE-OK,15.00\n",
+			array(
+				'sku'           => 'sku',
+				'stock'         => '',
+				'regular_price' => '',
+				'sale_price'    => 'sale',
+			)
+		);
+		$rows   = $this->rows_by_sku( $run_id );
+
+		$this->assertSame( 'failed', $rows['P-SALE-HIGH']->status );
+		$this->assertSame( 'invalid_sale_price', $rows['P-SALE-HIGH']->reason );
+		$this->assertSame( 'planned', $rows['P-SALE-OK']->status );
+
+		$this->make_product( 'P-REG-LOW', 5, '20.00', '15.00' );
+		$this->make_product( 'P-REG-OK', 5, '20.00', '15.00' );
+
+		$run_id = $this->run_diff(
+			"sku,price\nP-REG-LOW,12.00\nP-REG-OK,18.00\n",
+			array(
+				'sku'           => 'sku',
+				'stock'         => '',
+				'regular_price' => 'price',
+				'sale_price'    => '',
+			)
+		);
+		$rows   = $this->rows_by_sku( $run_id );
+
+		$this->assertSame( 'failed', $rows['P-REG-LOW']->status );
+		$this->assertSame( 'invalid_sale_price', $rows['P-REG-LOW']->reason );
+		$this->assertSame( 'planned', $rows['P-REG-OK']->status );
+	}
+
+	/**
+	 * A product that already has a sale price above its regular price is not blocked from stock
+	 * updates, and a feed price that fixes it is planned.
+	 */
+	public function test_an_existing_price_conflict_does_not_block_other_changes() {
+		$this->make_product( 'P-BAD-STOCK', 5, '20.00', '25.00' );
+		$this->make_product( 'P-BAD-FIX', 5, '20.00', '25.00' );
+
+		$run_id = $this->run_diff(
+			"sku,qty,price\nP-BAD-STOCK,9,20.00\nP-BAD-FIX,5,30.00\n",
+			array(
+				'sku'           => 'sku',
+				'stock'         => 'qty',
+				'regular_price' => 'price',
+				'sale_price'    => '',
+			)
+		);
+		$rows   = $this->rows_by_sku( $run_id );
+
+		$this->assertSame( 'planned', $rows['P-BAD-STOCK']->status );
+		$this->assertSame( 'planned', $rows['P-BAD-FIX']->status );
+	}
+
 	public function test_a_throwing_product_is_isolated_and_the_preview_completes() {
 		$this->make_product( 'D-GOOD', 5, '20.00' );
 		$boom_id = $this->make_product( 'D-BOOM', 5, '20.00' );

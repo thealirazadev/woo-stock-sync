@@ -44,8 +44,10 @@ any stage -> failed                            applied -> rolling_back -> rolled
    `planned` (with `current_values` filled), `no_change`, `locked`, `unknown_sku`,
    `stock_not_managed`, or `stock_managed_by_parent` (both stock field only; price fields on the
    same row still apply). A variation that inherits its stock from the parent product is never
-   given a stock value: the shared quantity belongs to the parent's SKU. When no staged rows
-   remain the run becomes `previewed` and counts are totalled.
+   given a stock value: the shared quantity belongs to the parent's SKU. A row that changes one
+   price is checked against the price the product keeps, and fails with `invalid_sale_price`
+   when the product would be left with a sale price at or above its regular price. When no
+   staged rows remain the run becomes `previewed` and counts are totalled.
 3. Apply (`wss_apply_batch` action, only from `previewed`): acquire the sync lock, then per batch
    select the next N rows `WHERE run_id = X AND status = 'planned' ORDER BY id LIMIT N`. Per row:
    re-check the lock flag, upsert the product's prior values into `wss_snapshots` (unique per

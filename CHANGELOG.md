@@ -29,6 +29,10 @@ history.
 
 ### Fixed
 
+- A feed that maps only the sale price (or only the regular price) can no longer
+  leave a product with a sale price at or above its regular price: the diff checks
+  the row against the price the product keeps and fails it with
+  `invalid_sale_price`.
 - The single-run lock is taken with an atomic `INSERT IGNORE` and read from the
   table instead of `add_option()` and `get_option()`, which could hand the lock to
   two runs at once when a long-lived queue runner had cached it as free.

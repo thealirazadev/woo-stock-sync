@@ -805,6 +805,21 @@ class WSS_Runner {
 			}
 		}
 
+		$prices = $this->price_conflict( $product, $new_values );
+		if ( null !== $prices ) {
+			return array(
+				'status'  => 'failed',
+				'reason'  => 'invalid_sale_price',
+				'message' => sprintf(
+					/* translators: 1: sale price the product would have, 2: regular price it would have. */
+					__( 'The product would be left with a sale price of %1$s, which is not lower than its regular price of %2$s. Map both prices, or correct the one in the store.', 'woo-stock-sync' ),
+					$prices['sale_price'],
+					$prices['regular_price']
+				),
+				'current' => $current,
+			);
+		}
+
 		if ( 0 === $applicable ) {
 			if ( $stock_by_parent ) {
 				return array(
@@ -851,6 +866,44 @@ class WSS_Runner {
 			'reason'  => '',
 			'message' => '',
 			'current' => $current,
+		);
+	}
+
+	/**
+	 * The prices a product would be left with when they break the sale-below-regular rule.
+	 *
+	 * The feed check only sees a row's own cells, so it can compare the two prices only when the
+	 * feed carries both. A feed that maps just the sale price (or just the regular price) is
+	 * checked here against the price the product keeps: otherwise a sale price at or above the
+	 * existing regular price was written, which WooCommerce stores but never treats as a sale.
+	 * Only rows that change a price are checked, so a product already in that state still gets
+	 * its stock updated.
+	 *
+	 * @param WC_Product $product    Product.
+	 * @param array      $new_values Field => new value.
+	 * @return array|null regular_price and sale_price the product would hold, or null when fine.
+	 */
+	private function price_conflict( $product, array $new_values ) {
+		if ( ! array_key_exists( 'regular_price', $new_values ) && ! array_key_exists( 'sale_price', $new_values ) ) {
+			return null;
+		}
+
+		$current_regular = (string) $product->get_regular_price( 'edit' );
+		$current_sale    = (string) $product->get_sale_price( 'edit' );
+		$regular         = array_key_exists( 'regular_price', $new_values ) ? (string) $new_values['regular_price'] : $current_regular;
+		$sale            = array_key_exists( 'sale_price', $new_values ) ? (string) $new_values['sale_price'] : $current_sale;
+
+		if ( $this->price_equals( $current_regular, $regular ) && $this->price_equals( $current_sale, $sale ) ) {
+			return null;
+		}
+
+		if ( '' === $sale || '' === $regular || (float) $sale < (float) $regular ) {
+			return null;
+		}
+
+		return array(
+			'regular_price' => $regular,
+			'sale_price'    => $sale,
 		);
 	}
 
