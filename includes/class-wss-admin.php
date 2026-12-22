@@ -419,7 +419,11 @@ class WSS_Admin {
 			$this->redirect_notice( 'invalid_run_state', 'error', array( 'run' => $run_id ) );
 		}
 
-		$this->runner->cancel_run( $run_id );
+		if ( ! $this->runner->cancel_run( $run_id ) ) {
+			// The run left previewed in the meantime, most likely because an apply started.
+			$this->redirect_notice( 'invalid_run_state', 'error', array( 'run' => $run_id ) );
+		}
+
 		$this->redirect_notice( 'run_cancelled', 'success', array( 'run' => $run_id ) );
 	}
 

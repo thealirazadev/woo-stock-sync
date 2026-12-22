@@ -141,6 +141,65 @@ class Test_Apply extends WSS_Integration_TestCase {
 		$this->assertSame( 5.0, (float) wc_get_product( wc_get_product_id_by_sku( 'A-THROW' ) )->get_stock_quantity() );
 	}
 
+	/**
+	 * A cancel that lands while an apply is starting is not overwritten: the apply stops and the
+	 * product keeps its values.
+	 */
+	public function test_an_apply_that_loses_to_a_cancel_writes_nothing() {
+		global $wpdb;
+
+		$id      = $this->make_product( 'A-CANCEL', 5, '10.00' );
+		$mapping = array(
+			'sku'           => 'sku',
+			'stock'         => 'qty',
+			'regular_price' => 'price',
+			'sale_price'    => '',
+		);
+		$run_id  = $this->stage_and_diff( "sku,qty,price\nA-CANCEL,20,15.00\n", $mapping );
+
+		$this->assertSame( 'previewed', wss_get_run( $run_id )->status );
+
+		// The owner's cancel commits just before the apply writes its status change.
+		$cancelled = false;
+		$cancel    = static function ( $query ) use ( &$cancelled, $run_id, $wpdb ) {
+			if ( ! $cancelled && 0 === stripos( ltrim( $query ), 'UPDATE' ) && false !== strpos( $query, 'wss_runs' ) && false !== strpos( $query, "'applying'" ) ) {
+				$cancelled = true;
+				$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}wss_runs SET status = 'cancelled' WHERE id = %d", $run_id ) );
+			}
+
+			return $query;
+		};
+
+		add_filter( 'query', $cancel );
+		$this->runner->handle_apply_batch( $run_id );
+		remove_filter( 'query', $cancel );
+
+		$this->assertTrue( $cancelled );
+		$this->assertSame( 'cancelled', wss_get_run( $run_id )->status );
+		$this->assertSame( 5.0, (float) wc_get_product( $id )->get_stock_quantity() );
+		$this->assertSame( 0, $this->runner->get_lock_holder() );
+	}
+
+	/**
+	 * A cancel that loses to an apply reports that it did not cancel.
+	 */
+	public function test_a_cancel_after_the_apply_started_is_refused() {
+		$this->make_product( 'A-LATE', 5, '10.00' );
+		$run_id = $this->stage_and_diff(
+			"sku,qty\nA-LATE,20\n",
+			array(
+				'sku'           => 'sku',
+				'stock'         => 'qty',
+				'regular_price' => '',
+				'sale_price'    => '',
+			)
+		);
+
+		$this->assertTrue( $this->runner->claim_status( $run_id, 'previewed', 'applying' ) );
+		$this->assertFalse( $this->runner->cancel_run( $run_id ) );
+		$this->assertSame( 'applying', wss_get_run( $run_id )->status );
+	}
+
 	public function test_a_product_deleted_before_apply_is_isolated() {
 		$keep_id = $this->make_product( 'G-KEEP', 5, '10.00' );
 		$gone_id = $this->make_product( 'G-GONE', 5, '10.00' );

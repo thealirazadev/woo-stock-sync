@@ -29,6 +29,10 @@ history.
 
 ### Fixed
 
+- Cancelling a preview and starting its apply can no longer both succeed. The run
+  leaves `previewed` through one conditional update, so an apply that loses to a
+  cancel writes nothing, and a cancel that loses to an apply says so instead of
+  reporting the run as cancelled.
 - A row whose error text is not valid UTF-8 (an exception from WooCommerce or
   another plugin) is now recorded as failed. The database used to refuse that
   update, the row kept its status, and the diff or apply batch picked it up again

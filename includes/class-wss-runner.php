@@ -567,6 +567,11 @@ class WSS_Runner {
 			return false;
 		}
 
+		// An apply may have taken the run out of previewed since it was read; that apply wins.
+		if ( ! $this->claim_status( $run_id, 'previewed', 'cancelled' ) ) {
+			return false;
+		}
+
 		$this->set_status( $run_id, 'cancelled', array( 'finished_at' => current_time( 'mysql', true ) ) );
 		$this->release_lock( $run_id );
 
@@ -1085,8 +1090,15 @@ class WSS_Runner {
 			return;
 		}
 
-		if ( 'previewed' === $run->status ) {
-			$this->set_status( $run_id, 'applying' );
+		// Moving out of previewed is one conditional update, so an apply that starts while the
+		// owner cancels the same preview cannot overwrite the cancellation and write products.
+		if ( 'previewed' === $run->status && ! $this->claim_status( $run_id, 'previewed', 'applying' ) ) {
+			$run = wss_get_run( $run_id );
+
+			if ( ! $run || 'applying' !== $run->status ) {
+				$this->release_lock( $run_id );
+				return;
+			}
 		}
 
 		global $wpdb;
