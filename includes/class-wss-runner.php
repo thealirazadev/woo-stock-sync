@@ -117,6 +117,32 @@ class WSS_Runner {
 	}
 
 	/**
+	 * Move a run from one status to another only if it still has the first one.
+	 *
+	 * The check and the change are one UPDATE, so of several workers racing for the same
+	 * transition exactly one gets true.
+	 *
+	 * @param int    $run_id Run ID.
+	 * @param string $from   Status the run must have.
+	 * @param string $to     New status.
+	 * @return bool True when this call made the change.
+	 */
+	public function claim_status( $run_id, $from, $to ) {
+		global $wpdb;
+
+		$updated = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$wpdb->prefix}wss_runs SET status = %s WHERE id = %d AND status = %s",
+				$to,
+				(int) $run_id,
+				$from
+			)
+		);
+
+		return 1 === $updated;
+	}
+
+	/**
 	 * Mark a run failed with a run-level error message and log it.
 	 *
 	 * @param int    $run_id  Run ID.
@@ -559,12 +585,19 @@ class WSS_Runner {
 			return; // Only a pending run is fetched; keeps re-runs idempotent.
 		}
 
+		// `wp wss fetch` runs the fetch itself while the queued action for the same run may start
+		// in a queue runner. The lock is re-entrant for one run, so it cannot keep the two apart;
+		// only the worker whose update moves the run out of pending stages the feed. Without this
+		// both staged every row and the preview listed each SKU twice.
+		if ( ! $this->claim_status( $run_id, 'pending', 'fetching' ) ) {
+			return;
+		}
+
 		if ( ! $this->acquire_lock( $run_id ) ) {
 			$this->fail_run( $run_id, __( 'Another sync is already running. This run was not started.', 'woo-stock-sync' ) );
 			return;
 		}
 
-		$this->set_status( $run_id, 'fetching' );
 		wss_log( 'Run started fetching.', array( 'run_id' => (int) $run_id ), 'info' );
 
 		$settings = wss_get_settings();

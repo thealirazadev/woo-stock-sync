@@ -29,6 +29,9 @@ history.
 
 ### Fixed
 
+- `wp wss fetch` and the queued fetch action for the same run can no longer both
+  stage the feed: the run moves out of `pending` with one conditional update, and
+  only the worker that made it stages rows. Before, a race listed every SKU twice.
 - A feed that maps only the sale price (or only the regular price) can no longer
   leave a product with a sale price at or above its regular price: the diff checks
   the row against the price the product keeps and fails it with

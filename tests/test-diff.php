@@ -224,6 +224,64 @@ class Test_Diff extends WSS_Integration_TestCase {
 		$this->assertSame( 'planned', $rows['P-BAD-FIX']->status );
 	}
 
+	/**
+	 * Of two workers fetching the same pending run (the CLI and the queued action), only the one
+	 * that moves it out of pending stages the feed; the other leaves it alone.
+	 */
+	public function test_a_run_claimed_by_another_worker_is_not_staged_twice() {
+		global $wpdb;
+
+		$path        = tempnam( sys_get_temp_dir(), 'wssdiff' ) . '.csv';
+		$this->tmp[] = $path;
+		file_put_contents( $path, "sku,qty\nRACE-1,4\nRACE-2,6\n" );
+
+		$mapping = array(
+			'sku'           => 'sku',
+			'stock'         => 'qty',
+			'regular_price' => '',
+			'sale_price'    => '',
+		);
+
+		update_option(
+			'wss_settings',
+			array_merge(
+				wss_settings_defaults(),
+				array(
+					'source_type' => 'upload',
+					'upload_path' => $path,
+					'mapping'     => $mapping,
+				)
+			)
+		);
+
+		$run_id = $this->runner->create_run(
+			array(
+				'source_type' => 'upload',
+				'source_ref'  => $path,
+				'mapping'     => $mapping,
+			)
+		);
+
+		// The other worker claims the run just before this one writes its status change.
+		$claimed = false;
+		$other   = static function ( $query ) use ( &$claimed, $run_id, $wpdb ) {
+			if ( ! $claimed && 0 === stripos( ltrim( $query ), 'UPDATE' ) && false !== strpos( $query, 'wss_runs' ) && false !== strpos( $query, "'fetching'" ) ) {
+				$claimed = true;
+				$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}wss_runs SET status = 'fetching' WHERE id = %d", $run_id ) );
+			}
+
+			return $query;
+		};
+
+		add_filter( 'query', $other );
+		$this->runner->handle_fetch( $run_id );
+		remove_filter( 'query', $other );
+
+		$this->assertTrue( $claimed );
+		$this->assertSame( 0, (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}wss_rows WHERE run_id = %d", $run_id ) ) );
+		$this->assertFalse( $this->runner->claim_status( $run_id, 'pending', 'fetching' ) );
+	}
+
 	public function test_a_throwing_product_is_isolated_and_the_preview_completes() {
 		$this->make_product( 'D-GOOD', 5, '20.00' );
 		$boom_id = $this->make_product( 'D-BOOM', 5, '20.00' );
