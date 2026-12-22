@@ -17,6 +17,27 @@ class Test_Uninstall extends WSS_Integration_TestCase {
 		WSS_Install::install();
 	}
 
+	/**
+	 * Whether a table can be queried.
+	 *
+	 * The test case turns CREATE TABLE into CREATE TEMPORARY TABLE, and SHOW TABLES lists
+	 * temporary tables only on MariaDB 11.2 and later, so it cannot tell on MySQL or older
+	 * MariaDB. Querying the table works on all of them.
+	 *
+	 * @param string $table Table name.
+	 * @return bool True when the table exists.
+	 */
+	private function table_exists( $table ) {
+		global $wpdb;
+
+		$suppress = $wpdb->suppress_errors( true );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Test probe of a plugin table.
+		$found = $wpdb->query( "SELECT 1 FROM {$table} LIMIT 1" );
+		$wpdb->suppress_errors( $suppress );
+
+		return false !== $found;
+	}
+
 	public function test_uninstall_removes_tables_options_and_meta() {
 		global $wpdb;
 
@@ -36,13 +57,13 @@ class Test_Uninstall extends WSS_Integration_TestCase {
 		);
 
 		$runs_table = $wpdb->prefix . 'wss_runs';
-		$this->assertSame( $runs_table, $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $runs_table ) ) );
+		$this->assertTrue( $this->table_exists( $runs_table ) );
 
 		WSS_Install::uninstall();
 
-		$this->assertNull( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $runs_table ) ) );
-		$this->assertNull( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->prefix . 'wss_rows' ) ) );
-		$this->assertNull( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->prefix . 'wss_snapshots' ) ) );
+		$this->assertFalse( $this->table_exists( $runs_table ) );
+		$this->assertFalse( $this->table_exists( $wpdb->prefix . 'wss_rows' ) );
+		$this->assertFalse( $this->table_exists( $wpdb->prefix . 'wss_snapshots' ) );
 
 		$this->assertFalse( get_option( 'wss_settings', false ) );
 		$this->assertFalse( get_option( 'wss_db_version', false ) );
