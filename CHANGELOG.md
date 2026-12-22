@@ -29,6 +29,9 @@ history.
 
 ### Fixed
 
+- The single-run lock is taken with an atomic `INSERT IGNORE` and read from the
+  table instead of `add_option()` and `get_option()`, which could hand the lock to
+  two runs at once when a long-lived queue runner had cached it as free.
 - Deactivating the plugin removes the recurring scheduled fetch, which otherwise kept running with
   no callback and failing on every interval; activating it again restores the schedule from the
   saved settings.

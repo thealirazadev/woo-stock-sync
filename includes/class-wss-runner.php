@@ -147,16 +147,34 @@ class WSS_Runner {
 	/**
 	 * Try to acquire the single-run lock for a run.
 	 *
-	 * Atomic thanks to the unique key on option_name: add_option only succeeds when the option does
-	 * not yet exist. Re-entrant for the run that already holds it (so a resumed run can reacquire).
+	 * The lock is one row in the options table, taken with a plain INSERT IGNORE: the unique key on
+	 * option_name lets exactly one of several racing requests insert it. add_option() cannot be
+	 * used for this. It skips its existence check when the per-request notoptions cache says the
+	 * option is missing, and then writes with INSERT ... ON DUPLICATE KEY UPDATE, which overwrites
+	 * a lock another process took in the meantime and reports success to both. A long-lived queue
+	 * runner that read the lock as free earlier in the same process did exactly that.
+	 *
+	 * Re-entrant for the run that already holds it (so a resumed run can reacquire).
 	 *
 	 * @param int $run_id Run ID.
 	 * @return bool True if the run now holds the lock.
 	 */
 	public function acquire_lock( $run_id ) {
+		global $wpdb;
+
 		$run_id = (int) $run_id;
 
-		if ( add_option( self::LOCK_OPTION, $run_id, '', 'no' ) ) {
+		$inserted = $wpdb->query(
+			$wpdb->prepare(
+				"INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'off')",
+				self::LOCK_OPTION,
+				(string) $run_id
+			)
+		);
+
+		$this->flush_lock_cache();
+
+		if ( 1 === $inserted ) {
 			return true;
 		}
 
@@ -166,22 +184,42 @@ class WSS_Runner {
 	/**
 	 * The run ID currently holding the lock, or 0.
 	 *
+	 * Read from the table rather than through get_option(): another process takes and releases the
+	 * lock, so a copy cached earlier in this request is exactly the value that is out of date.
+	 *
 	 * @return int
 	 */
 	public function get_lock_holder() {
-		return (int) get_option( self::LOCK_OPTION, 0 );
+		global $wpdb;
+
+		$holder = $wpdb->get_var(
+			$wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s LIMIT 1", self::LOCK_OPTION )
+		);
+
+		return (int) $holder;
 	}
 
 	/**
 	 * Release the lock if it is held by the given run.
 	 *
+	 * The holder check and the delete are one statement, so a run can never delete a lock that
+	 * another run took between the check and the delete.
+	 *
 	 * @param int $run_id Run ID.
 	 * @return void
 	 */
 	public function release_lock( $run_id ) {
-		if ( $this->get_lock_holder() === (int) $run_id ) {
-			delete_option( self::LOCK_OPTION );
-		}
+		global $wpdb;
+
+		$wpdb->query(
+			$wpdb->prepare(
+				"DELETE FROM {$wpdb->options} WHERE option_name = %s AND option_value = %s",
+				self::LOCK_OPTION,
+				(string) (int) $run_id
+			)
+		);
+
+		$this->flush_lock_cache();
 	}
 
 	/**
@@ -190,7 +228,21 @@ class WSS_Runner {
 	 * @return void
 	 */
 	public function force_release_lock() {
-		delete_option( self::LOCK_OPTION );
+		global $wpdb;
+
+		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name = %s", self::LOCK_OPTION ) );
+
+		$this->flush_lock_cache();
+	}
+
+	/**
+	 * Drop cached copies of the lock option after writing it with a direct query.
+	 *
+	 * @return void
+	 */
+	private function flush_lock_cache() {
+		wp_cache_delete( self::LOCK_OPTION, 'options' );
+		wp_cache_delete( 'notoptions', 'options' );
 	}
 
 	/**

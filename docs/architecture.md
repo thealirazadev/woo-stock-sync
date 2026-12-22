@@ -86,8 +86,8 @@ any stage -> failed                            applied -> rolling_back -> rolled
   snapshots are insert-once. The admin run screen detects a stall (status `applying`, no row
   updated for 10+ minutes, no pending action for the run) and offers Resume; `wp wss apply
   --run=<id>` does the same.
-- Overlap protection: a single mutex via `add_option( 'wss_active_run', $run_id, '', false )`,
-  which is atomic thanks to the unique key on `option_name`. Every active stage requires the lock:
+- Overlap protection: a single mutex, the `wss_active_run` option row inserted with a direct
+  `INSERT IGNORE`, which is atomic thanks to the unique key on `option_name`. Every active stage requires the lock:
   it is acquired when a run starts fetching, applying, or rolling back, and released when the run
   reaches `previewed` or a terminal state - so a previewed run awaiting review does not block
   anything, but no two runs can ever be doing work concurrently. Scheduled fetches skip with a
