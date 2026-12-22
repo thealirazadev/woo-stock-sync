@@ -50,4 +50,45 @@ class Test_Uninstall extends WSS_Integration_TestCase {
 
 		$this->assertSame( '', get_post_meta( $post_id, '_wss_locked', true ) );
 	}
+
+	/**
+	 * Uninstall runs once, on one site, but every site of a network that loaded the plugin has
+	 * its own tables, settings and lock meta.
+	 *
+	 * @group ms-required
+	 */
+	public function test_uninstall_cleans_every_site_of_a_network() {
+		global $wpdb;
+
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Requires multisite; run with WP_MULTISITE=1.' );
+		}
+
+		$site_id = self::factory()->blog->create();
+
+		switch_to_blog( $site_id );
+		WSS_Install::install();
+		update_option( 'wss_settings', array( 'source_type' => 'upload' ) );
+		$post_id    = self::factory()->post->create();
+		$runs_table = $wpdb->prefix . 'wss_runs';
+		update_post_meta( $post_id, '_wss_locked', 'yes' );
+		restore_current_blog();
+
+		WSS_Install::uninstall();
+
+		switch_to_blog( $site_id );
+		$suppress = $wpdb->suppress_errors( true );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$found = $wpdb->query( "SELECT 1 FROM {$runs_table} LIMIT 1" );
+		$wpdb->suppress_errors( $suppress );
+		$settings = get_option( 'wss_settings', false );
+		$version  = get_option( 'wss_db_version', false );
+		$locked   = get_post_meta( $post_id, '_wss_locked', true );
+		restore_current_blog();
+
+		$this->assertFalse( $found, 'The second site keeps its runs table.' );
+		$this->assertFalse( $settings );
+		$this->assertFalse( $version );
+		$this->assertSame( '', $locked );
+	}
 }

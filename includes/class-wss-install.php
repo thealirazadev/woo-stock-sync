@@ -58,9 +58,49 @@ class WSS_Install {
 	/**
 	 * Remove everything the plugin created: tables, options, lock meta, uploaded feeds, and jobs.
 	 *
+	 * On a network WordPress runs uninstall once, on the site the plugin is deleted from, but the
+	 * schema is installed on every site that loaded the plugin, so every site is cleaned.
+	 *
 	 * @return void
 	 */
 	public static function uninstall() {
+		if ( ! is_multisite() ) {
+			self::uninstall_site();
+			return;
+		}
+
+		$batch  = 100;
+		$offset = 0;
+
+		do {
+			$site_ids = get_sites(
+				array(
+					'fields'                 => 'ids',
+					'number'                 => $batch,
+					'offset'                 => $offset,
+					'orderby'                => 'id',
+					'order'                  => 'ASC',
+					'update_site_meta_cache' => false,
+				)
+			);
+
+			foreach ( $site_ids as $site_id ) {
+				switch_to_blog( $site_id );
+				self::uninstall_site();
+				restore_current_blog();
+			}
+
+			$fetched = count( $site_ids );
+			$offset += $batch;
+		} while ( $fetched === $batch );
+	}
+
+	/**
+	 * Remove the plugin's tables, options, lock meta, uploaded feeds, and jobs from the current site.
+	 *
+	 * @return void
+	 */
+	private static function uninstall_site() {
 		global $wpdb;
 
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.SchemaChange -- dropping the plugin's own tables on uninstall.

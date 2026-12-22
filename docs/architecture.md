@@ -102,6 +102,7 @@ woo-stock-sync/
   woo-stock-sync.php                Plugin header, constants (WSS_VERSION, WSS_PATH, WSS_URL),
                                     WooCommerce-active guard, text domain, requires, boot WSS_Plugin
   uninstall.php                     Drops wss_* tables, deletes wss_* options and _wss_locked meta
+                                    on every site of a network
   readme.txt                        WordPress.org-style plugin readme
   composer.json                     Dev deps + scripts (lint, lint:fix, test, build)
   phpcs.xml.dist                    PHPCS ruleset extending WordPress-Extra + WordPress-Docs

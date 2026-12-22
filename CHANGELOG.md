@@ -29,6 +29,8 @@ history.
 
 ### Fixed
 
+- Deleting the plugin on a multisite network removes its tables, settings, lock meta, uploaded
+  feeds and scheduled actions from every site, not only the site it is deleted from.
 - Scientific notation from spreadsheet exports (`1.5E+2`) is expanded before staging instead of
   being saved as a wrong price, and a fractional stock quantity the store cannot hold is rejected
   rather than truncated.

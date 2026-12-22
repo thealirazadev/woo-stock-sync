@@ -181,7 +181,8 @@ PHP 8.2:
   self-skip).
 - **Integration tests**: a `mariadb:11.4` service, then the same provisioning steps as above for
   WordPress 6.8.2, its core test library, and WooCommerce 10.6.2, followed by `composer run test`
-  in integration mode.
+  in integration mode and `WP_MULTISITE=1 composer run test -- --group ms-required` for the
+  network uninstall test.
 
 `composer run build` is not part of CI because it needs WP-CLI and the dist-archive package.
 
