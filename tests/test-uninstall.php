@@ -64,7 +64,9 @@ class Test_Uninstall extends WSS_Integration_TestCase {
 			$this->markTestSkipped( 'Requires multisite; run with WP_MULTISITE=1.' );
 		}
 
-		$site_id = self::factory()->blog->create();
+		// The new site has no Action Scheduler tables, so its unschedule queries fail harmlessly.
+		$suppress = $wpdb->suppress_errors( true );
+		$site_id  = self::factory()->blog->create();
 
 		switch_to_blog( $site_id );
 		WSS_Install::install();
@@ -77,7 +79,6 @@ class Test_Uninstall extends WSS_Integration_TestCase {
 		WSS_Install::uninstall();
 
 		switch_to_blog( $site_id );
-		$suppress = $wpdb->suppress_errors( true );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$found = $wpdb->query( "SELECT 1 FROM {$runs_table} LIMIT 1" );
 		$wpdb->suppress_errors( $suppress );
