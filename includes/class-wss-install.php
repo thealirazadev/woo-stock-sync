@@ -18,8 +18,11 @@ class WSS_Install {
 
 	/**
 	 * Current schema version. Bump when the table definitions change.
+	 *
+	 * 2: KEY run_updated on wss_rows, so the stall check reads a run's last row update from the
+	 *    index instead of every row of the run.
 	 */
-	const DB_VERSION = '1';
+	const DB_VERSION = '2';
 
 	/**
 	 * Activation callback: install (or upgrade) the schema.
@@ -198,7 +201,8 @@ class WSS_Install {
 			updated_at datetime NOT NULL default '0000-00-00 00:00:00',
 			PRIMARY KEY  (id),
 			KEY run_status (run_id, status, id),
-			KEY run_row (run_id, row_num)
+			KEY run_row (run_id, row_num),
+			KEY run_updated (run_id, updated_at)
 		) {$charset_collate};\n";
 
 		$schema .= "CREATE TABLE {$snapshots} (

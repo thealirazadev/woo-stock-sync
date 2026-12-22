@@ -29,6 +29,10 @@ history.
 
 ### Fixed
 
+- Schema version 2 adds a `(run_id, updated_at)` index on `wss_rows`. The stall
+  check, run on every progress poll of the run screen and before each scheduled
+  fetch, read the latest update of a run by visiting every row of it (up to
+  50,000); it now reads one index entry.
 - Cancelling a preview and starting its apply can no longer both succeed. The run
   leaves `previewed` through one conditional update, so an apply that loses to a
   cancel writes nothing, and a cancel that loses to an apply says so instead of

@@ -216,7 +216,7 @@ Indexes: PK, KEY `status`, KEY `created_at`.
 | message | TEXT NULL | detail for logs/screen |
 | updated_at | DATETIME | last status change |
 
-Indexes: PK, KEY `run_status` (`run_id`, `status`, `id`), KEY `run_row` (`run_id`, `row_num`).
+Indexes: PK, KEY `run_status` (`run_id`, `status`, `id`), KEY `run_row` (`run_id`, `row_num`), KEY `run_updated` (`run_id`, `updated_at`) (schema version 2; the stall check and the stale-lock check read a run's latest `updated_at` from it on every progress poll).
 
 `wss_snapshots` - prior values captured at apply time; the rollback source of truth.
 
