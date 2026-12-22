@@ -29,6 +29,10 @@ history.
 
 ### Fixed
 
+- The run offered for rollback is the one whose apply finished last, not the one
+  with the highest ID. Applying an older preview after a newer run used to leave
+  the newer run as the rollback target, so rolling both back restored the newer
+  run's values instead of the ones from before either.
 - `wp wss fetch` and the queued fetch action for the same run can no longer both
   stage the feed: the run moves out of `pending` with one conditional update, and
   only the worker that made it stages rows. Before, a race listed every SKU twice.

@@ -108,6 +108,53 @@ class Test_Rollback extends WSS_Integration_TestCase {
 		);
 	}
 
+	/**
+	 * An older preview applied after a newer run is the run on top, so it is the one rolled back
+	 * first, and rolling both back in that order restores the values from before either.
+	 */
+	public function test_an_older_preview_applied_last_is_rolled_back_first() {
+		global $wpdb;
+
+		$id = $this->make_product( 'R-ORDER', 5, '10.00' );
+
+		// Run A is previewed but left waiting for review.
+		$path        = tempnam( sys_get_temp_dir(), 'wssroll' ) . '.csv';
+		$this->tmp[] = $path;
+		file_put_contents( $path, "sku,qty,price\nR-ORDER,30,12.00\n" );
+		update_option( 'wss_settings', array_merge( wss_settings_defaults(), array( 'mapping' => $this->mapping() ) ) );
+		$older = $this->runner->create_run(
+			array(
+				'source_type' => 'upload',
+				'source_ref'  => $path,
+				'mapping'     => $this->mapping(),
+			)
+		);
+		$this->runner->handle_fetch( $older );
+		while ( 'diffing' === wss_get_run( $older )->status ) {
+			$this->runner->handle_diff_batch( $older );
+		}
+		$this->assertSame( 'previewed', wss_get_run( $older )->status );
+
+		// Run B is created later and applied first, an hour before run A.
+		$newer = $this->apply_feed( "sku,qty,price\nR-ORDER,20,11.00\n", $this->mapping() );
+		$wpdb->update( $wpdb->prefix . 'wss_runs', array( 'finished_at' => gmdate( 'Y-m-d H:i:s', time() - HOUR_IN_SECONDS ) ), array( 'id' => $newer ) );
+
+		while ( in_array( wss_get_run( $older )->status, array( 'previewed', 'applying' ), true ) ) {
+			$this->runner->handle_apply_batch( $older );
+		}
+
+		$this->assertSame( 'applied', wss_get_run( $older )->status );
+		$this->assertSame( $older, $this->runner->latest_applied_run_id() );
+
+		$this->roll_back( $older );
+		$this->assertSame( $newer, $this->runner->latest_applied_run_id() );
+		$this->roll_back( $newer );
+
+		$product = wc_get_product( $id );
+		$this->assertSame( 5.0, (float) $product->get_stock_quantity() );
+		$this->assertSame( '10.00', $product->get_regular_price( 'edit' ) );
+	}
+
 	public function test_rollback_restores_prior_values() {
 		$id     = $this->make_product( 'R-1', 5, '10.00' );
 		$run_id = $this->apply_feed( "sku,qty,price\nR-1,20,15.00\n", $this->mapping() );

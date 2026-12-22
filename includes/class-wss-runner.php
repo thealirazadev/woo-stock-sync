@@ -1352,14 +1352,19 @@ class WSS_Runner {
 	}
 
 	/**
-	 * The ID of the most recent applied run, or 0.
+	 * The ID of the run applied most recently, or 0.
+	 *
+	 * Ordered by when the apply finished, not by run ID: a preview can be applied after a newer
+	 * run was, and then the older run's changes are the ones on top. Rolling back the newer run
+	 * first would undo the wrong layer, and the later rollback of the older run would restore
+	 * the values the newer run wrote instead of the ones before both.
 	 *
 	 * @return int
 	 */
 	public function latest_applied_run_id() {
 		global $wpdb;
 
-		$id = $wpdb->get_var( "SELECT id FROM {$wpdb->prefix}wss_runs WHERE status = 'applied' ORDER BY id DESC LIMIT 1" );
+		$id = $wpdb->get_var( "SELECT id FROM {$wpdb->prefix}wss_runs WHERE status = 'applied' ORDER BY finished_at DESC, id DESC LIMIT 1" );
 
 		return (int) $id;
 	}
