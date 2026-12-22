@@ -69,8 +69,24 @@ function wss_activate() {
 	}
 
 	WSS_Install::activate();
+
+	// Deactivation removed the recurring fetch; put back the one the settings ask for.
+	( new WSS_Runner() )->resync_schedule();
 }
 register_activation_hook( __FILE__, 'wss_activate' );
+
+/**
+ * Deactivation callback. Removes the recurring scheduled fetch, which would otherwise keep
+ * running with no callback registered and fail every time. Data and settings are kept.
+ *
+ * @return void
+ */
+function wss_deactivate() {
+	if ( function_exists( 'as_unschedule_all_actions' ) ) {
+		as_unschedule_all_actions( 'wss_scheduled_fetch', array(), 'woo-stock-sync' );
+	}
+}
+register_deactivation_hook( __FILE__, 'wss_deactivate' );
 
 /**
  * Render the admin notice shown when WooCommerce is missing.

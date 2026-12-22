@@ -29,6 +29,9 @@ history.
 
 ### Fixed
 
+- Deactivating the plugin removes the recurring scheduled fetch, which otherwise kept running with
+  no callback and failing on every interval; activating it again restores the schedule from the
+  saved settings.
 - Deleting the plugin on a multisite network removes its tables, settings, lock meta, uploaded
   feeds and scheduled actions from every site, not only the site it is deleted from.
 - Scientific notation from spreadsheet exports (`1.5E+2`) is expanded before staging instead of

@@ -54,6 +54,18 @@ class Test_Schedule extends WSS_Integration_TestCase {
 		$this->assertFalse( as_has_scheduled_action( 'wss_scheduled_fetch', array(), 'woo-stock-sync' ) );
 	}
 
+	public function test_deactivation_removes_the_recurring_fetch_and_activation_restores_it() {
+		update_option( 'wss_settings', array_merge( wss_get_settings(), array( 'schedule' => 'daily' ) ) );
+		$this->runner->resync_schedule();
+		$this->assertTrue( as_has_scheduled_action( 'wss_scheduled_fetch', array(), 'woo-stock-sync' ) );
+
+		wss_deactivate();
+		$this->assertFalse( as_has_scheduled_action( 'wss_scheduled_fetch', array(), 'woo-stock-sync' ) );
+
+		wss_activate();
+		$this->assertTrue( as_has_scheduled_action( 'wss_scheduled_fetch', array(), 'woo-stock-sync' ) );
+	}
+
 	public function test_scheduled_fetch_skips_when_locked() {
 		$this->runner->acquire_lock( 999 );
 		$this->runner->handle_scheduled_fetch();
