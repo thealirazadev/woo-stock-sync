@@ -388,6 +388,12 @@ msgstr ""
 msgid "This product is locked from stock sync."
 msgstr ""
 
+#. translators: 1: sale price the product would have, 2: regular price it would have.
+#: includes/class-wss-runner.php:853
+#, php-format
+msgid "The product would be left with a sale price of %1$s, which is not lower than its regular price of %2$s. Map both prices, or correct the one in the store."
+msgstr ""
+
 #: includes/class-wss-runner.php:761
 msgid "This variation's stock is managed by its parent product, so it is not changed here. Map the parent product's SKU to sync the shared stock."
 msgstr ""
